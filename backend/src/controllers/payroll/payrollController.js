@@ -342,7 +342,7 @@ async function fetchPayrollData(karyawanId, cutoffStart, cutoffEnd, gajiStart, g
     select: { payrollConfigId: true },
   });
 
-  const [absensiList, kegiatanList, loanDetails, kasbonList, config] = await Promise.all([
+  const [absensiList, kegiatanList, activeLoans, kasbonList, config] = await Promise.all([
     prisma.absensi.findMany({
       where: { karyawanId, tanggal: { gte: cutoffStart, lte: cutoffEnd } },
       orderBy: { tanggal: "asc" },
@@ -351,28 +351,15 @@ async function fetchPayrollData(karyawanId, cutoffStart, cutoffEnd, gajiStart, g
       where: { karyawanId, status: "SELESAI", tanggal: { gte: cutoffStart, lte: cutoffEnd } },
       orderBy: { tanggal: "asc" },
     }),
-    prisma.pinjamanDetail.findMany({
+    prisma.pinjaman.findMany({
       where: {
-        status: "PENDING",
-        tanggalJatuhTempo: { gte: gajiStart, lte: gajiEnd },
-        pinjaman: {
-          is: {
-            karyawanId,
-            status: "ACTIVE",
-          },
-        },
+        karyawanId,
+        status: "ACTIVE",
+        sisaPinjaman: { gt: 0 },
       },
       include: {
-        pinjaman: { 
-          select: { 
-            id: true, 
-            jumlahPinjaman: true, 
-            sisaPinjaman: true, 
-            karyawanId: true,
-            details: {
-              orderBy: { bulanKe: "asc" }
-            }
-          } 
+        details: {
+          orderBy: { bulanKe: "asc" },
         },
       },
     }),
@@ -388,6 +375,29 @@ async function fetchPayrollData(karyawanId, cutoffStart, cutoffEnd, gajiStart, g
       ? prisma.payrollConfig.findUnique({ where: { id: karyawanInfo.payrollConfigId } })
       : prisma.payrollConfig.findFirst({ where: { isActive: true } }),
   ]);
+
+  // Untuk setiap pinjaman aktif, ambil angsuran PENDING tertua (FIFO)
+  // yang tanggal jatuh temponya sudah tiba atau lewat (<= gajiEnd).
+  // Ini memastikan jika ada bulan yang ditunda/dilewati, pemotongan gaji berikutnya
+  // akan memotong angsuran yang belum bayar terakhir (tertua).
+  const loanDetails = [];
+  for (const loan of activeLoans) {
+    const pendingDetails = (loan.details || []).filter((d) => d.status === "PENDING");
+    const nextInstallment = pendingDetails[0]; // Angsuran tertua yang belum lunas
+    if (nextInstallment && new Date(nextInstallment.tanggalJatuhTempo) <= gajiEnd) {
+      loanDetails.push({
+        ...nextInstallment,
+        pinjaman: {
+          id: loan.id,
+          jumlahPinjaman: loan.jumlahPinjaman,
+          sisaPinjaman: loan.sisaPinjaman,
+          karyawanId: loan.karyawanId,
+          details: loan.details,
+        },
+      });
+    }
+  }
+
   return { absensiList, kegiatanList, loanDetails, kasbonList, config };
 }
 
@@ -1132,7 +1142,10 @@ export const voidGaji = async (req, res) => {
       const loanDetailsToRevert = await tx.pinjamanDetail.findMany({
         where: {
           status: "PAID",
-          tanggalJatuhTempo: { gte: gaji.periodeMulai, lte: gaji.periodeSelesai },
+          OR: [
+            { tanggalBayar: { gte: gaji.periodeMulai, lte: gaji.periodeSelesai } },
+            { tanggalJatuhTempo: { gte: gaji.periodeMulai, lte: gaji.periodeSelesai } }
+          ],
           pinjaman: { is: { karyawanId: gaji.karyawanId } }
         }
       });
