@@ -1327,19 +1327,18 @@ export default function DashboardAwalSalesOrder() {
                                                                 {s.progress === 0
                                                                     ? "0%"
                                                                     : s.progress < 50
-                                                                      ? "Awal"
-                                                                      : "Akhir"}
+                                                                        ? "Awal"
+                                                                        : "Akhir"}
                                                             </span>
                                                         </div>
                                                         <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                                                             <div
-                                                                className={`h-full rounded-full ${
-                                                                    s.progress === 0
-                                                                        ? "bg-rose-400"
-                                                                        : s.progress < 50
-                                                                          ? "bg-amber-500"
-                                                                          : "bg-emerald-500"
-                                                                }`}
+                                                                className={`h-full rounded-full ${s.progress === 0
+                                                                    ? "bg-rose-400"
+                                                                    : s.progress < 50
+                                                                        ? "bg-amber-500"
+                                                                        : "bg-emerald-500"
+                                                                    }`}
                                                                 style={{ width: `${Math.max(s.progress, 4)}%` }}
                                                             />
                                                         </div>
@@ -1550,8 +1549,8 @@ export default function DashboardAwalSalesOrder() {
                                                             w.isWip
                                                                 ? "bg-amber-50 text-amber-700 border-amber-200 text-[9px] px-1.5 py-0"
                                                                 : w.isMain
-                                                                  ? "bg-blue-50 text-blue-700 border-blue-200 text-[9px] px-1.5 py-0"
-                                                                  : "bg-slate-100 text-slate-600 text-[9px] px-1.5 py-0"
+                                                                    ? "bg-blue-50 text-blue-700 border-blue-200 text-[9px] px-1.5 py-0"
+                                                                    : "bg-slate-100 text-slate-600 text-[9px] px-1.5 py-0"
                                                         }
                                                     >
                                                         {w.isWip ? "WIP" : w.isMain ? "Utama" : "Cabang"}
@@ -1882,7 +1881,7 @@ export default function DashboardAwalSalesOrder() {
                                         <div className="text-base font-bold text-amber-700 dark:text-amber-400 mt-0.5 tabular-nums">
                                             {displayMoney(
                                                 (fin?.incomeStatement.cogs || 0) +
-                                                    (fin?.incomeStatement.expenses || 0),
+                                                (fin?.incomeStatement.expenses || 0),
                                                 true
                                             )}
                                         </div>
@@ -1969,11 +1968,10 @@ export default function DashboardAwalSalesOrder() {
                                                 </div>
                                             </div>
                                             <span
-                                                className={`text-xs font-bold shrink-0 tabular-nums ${
-                                                    acc.balance < 0
-                                                        ? "text-rose-600"
-                                                        : "text-emerald-700 dark:text-emerald-400"
-                                                }`}
+                                                className={`text-xs font-bold shrink-0 tabular-nums ${acc.balance < 0
+                                                    ? "text-rose-600"
+                                                    : "text-emerald-700 dark:text-emerald-400"
+                                                    }`}
                                             >
                                                 {displayMoney(acc.balance)}
                                             </span>
@@ -2255,11 +2253,10 @@ function KpiSummaryCard({
                 <div className="flex items-center justify-between pt-0.5">
                     {trend !== undefined ? (
                         <div
-                            className={`inline-flex items-center gap-0.5 text-[10px] font-semibold tabular-nums ${
-                                isPositive
-                                    ? "text-emerald-600 dark:text-emerald-400"
-                                    : "text-rose-600 dark:text-rose-400"
-                            }`}
+                            className={`inline-flex items-center gap-0.5 text-[10px] font-semibold tabular-nums ${isPositive
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
+                                }`}
                         >
                             {isPositive ? (
                                 <ArrowUpRight className="h-3 w-3" />
@@ -2370,13 +2367,12 @@ function SPKCarousel({ recentSpk }: { recentSpk: SPKMini[] }) {
                     className="absolute inset-0 p-1 bg-slate-950 overflow-hidden"
                 >
                     <div
-                        className={`grid ${
-                            photosToShow.length === 1
-                                ? "grid-cols-1"
-                                : photosToShow.length === 2
-                                  ? "grid-cols-2"
-                                  : "grid-cols-3 grid-rows-2"
-                        } gap-1 h-full w-full`}
+                        className={`grid ${photosToShow.length === 1
+                            ? "grid-cols-1"
+                            : photosToShow.length === 2
+                                ? "grid-cols-2"
+                                : "grid-cols-3 grid-rows-2"
+                            } gap-1 h-full w-full`}
                     >
                         {photosToShow.map((photo, idx) => (
                             <div
@@ -2438,9 +2434,8 @@ function SPKCarousel({ recentSpk }: { recentSpk: SPKMini[] }) {
                             {currentSpk.salesOrder?.soNumber || "-"}
                         </Badge>
                         <Badge
-                            className={`${
-                                currentSpk.spkStatusClose ? "bg-emerald-500" : "bg-blue-600"
-                            } text-white border-0 text-[10px] px-2 py-0`}
+                            className={`${currentSpk.spkStatusClose ? "bg-emerald-500" : "bg-blue-600"
+                                } text-white border-0 text-[10px] px-2 py-0`}
                         >
                             {currentSpk.progress || 0}%
                         </Badge>
@@ -2477,9 +2472,8 @@ function SPKCarousel({ recentSpk }: { recentSpk: SPKMini[] }) {
                             <button
                                 key={idx}
                                 onClick={() => goToSlide(idx)}
-                                className={`h-1 rounded-full transition-all ${
-                                    idx === currentIndex ? "w-4 bg-orange-500" : "w-1.5 bg-white/40"
-                                }`}
+                                className={`h-1 rounded-full transition-all ${idx === currentIndex ? "w-4 bg-orange-500" : "w-1.5 bg-white/40"
+                                    }`}
                             />
                         ))}
                     </div>
