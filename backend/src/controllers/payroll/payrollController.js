@@ -368,8 +368,9 @@ async function fetchPayrollData(karyawanId, cutoffStart, cutoffEnd, gajiStart, g
         karyawanId, 
         status: "APPROVED", 
         isPosted: true, // Hanya yang sudah di-posting (pencairan dana tercatat)
-        bulanPotong: { gte: gajiStart, lte: gajiEnd } 
+        bulanPotong: { lte: gajiEnd } 
       },
+      orderBy: { bulanPotong: "asc" }
     }),
     karyawanInfo?.payrollConfigId
       ? prisma.payrollConfig.findUnique({ where: { id: karyawanInfo.payrollConfigId } })
@@ -1160,7 +1161,10 @@ export const voidGaji = async (req, res) => {
         where: {
           status: "SETTLED",
           karyawanId: gaji.karyawanId,
-          bulanPotong: { gte: gaji.periodeMulai, lte: gaji.periodeSelesai }
+          OR: [
+            { tanggalPenyelesaian: { gte: gaji.periodeMulai, lte: gaji.periodeSelesai } },
+            { bulanPotong: { gte: gaji.periodeMulai, lte: gaji.periodeSelesai } }
+          ]
         }
       });
 
