@@ -84,53 +84,76 @@ function getBasePathSPK(role?: string) {
 
 function getResponsiveHideClass(columnId: string): string {
     switch (columnId) {
+        case "project.name":
+            return "whitespace-normal min-w-[170px] max-w-[240px] xl:max-w-[300px]";
+        case "soNumber":
+            return "w-[140px]";
+        case "status":
+            return "w-[115px]";
+        case "total":
+        case "totalPR":
+            return "w-[115px] text-right";
+        case "pertanggungjawaban":
+            return "w-[125px] text-right";
         case "trend":
-            return "hidden 2xl:table-cell";
+            return "w-[68px] text-center";
+        case "actions":
+            return "w-[205px] text-right";
         default:
             return "";
     }
 }
 
-const statusConfig: Record<OrderStatus, { label: string; className: string }> = {
+const statusConfig: Record<OrderStatus, { label: string; className: string; dotColor: string }> = {
     DRAFT: {
         label: "Draft",
-        className: "bg-red-400 text-gray-700 border-gray-200",
+        className: "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+        dotColor: "bg-slate-400",
     },
     CONFIRMED: {
         label: "Confirmed",
-        className: "bg-indigo-300 text-indigo-800 border-indigo-200",
+        className: "bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800",
+        dotColor: "bg-indigo-500",
     },
     IN_PROGRESS_SPK: {
-        label: "In Progress SPK",
-        className: "bg-orange-300 text-orange-800 border-orange-200",
+        label: "In Progress",
+        className: "bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800",
+        dotColor: "bg-amber-500",
     },
     FULFILLED: {
         label: "SPK Closing",
-        className: "bg-blue-500 text-white border-purple-200",
+        className: "bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800",
+        dotColor: "bg-blue-500",
     },
     BAST: {
         label: "BAST",
-        className: "bg-purple-300 text-purple-800 border-purple-200",
+        className: "bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800",
+        dotColor: "bg-purple-500",
     },
     PARTIALLY_INVOICED: {
-        label: "Partially Invoiced",
-        className: "bg-cyan-300 text-cyan-800 border-cyan-200",
+        label: "Part. Invoiced",
+        className: "bg-cyan-50 text-cyan-700 border-cyan-200/80 dark:bg-cyan-950/60 dark:text-cyan-300 dark:border-cyan-800",
+        dotColor: "bg-cyan-500",
     },
     INVOICED: {
         label: "Invoiced",
-        className: "bg-blue-300 text-blue-800 border-blue-200",
+        className: "bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800",
+        dotColor: "bg-sky-500",
     },
     PARTIALLY_PAID: {
-        label: "Partially Paid",
-        className: "bg-teal-300 text-teal-800 border-teal-200",
+        label: "Part. Paid",
+        className: "bg-teal-50 text-teal-700 border-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800",
+        dotColor: "bg-teal-500",
     },
     PAID: {
         label: "Paid",
-        className: "bg-green-300 text-green-800 border-green-200",
+        className: "bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800",
+        dotColor: "bg-emerald-500",
     },
     CANCELLED: {
         label: "Cancelled",
-        className: "bg-red-300 text-red-800 border-red-200",
+        className: "bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800",
+        dotColor: "bg-rose-500",
     },
 };
 
@@ -332,14 +355,14 @@ function ActionsCell({ order, onDeleteSuccess, role, userEmail }: { order: Sales
                 <DropdownMenuTrigger asChild>
                     <Button
                         variant="ghost"
-                        className="h-8 w-8 p-0 cursor-pointer hover:bg-muted"
+                        className="h-7 w-7 p-0 rounded-md cursor-pointer text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800"
                         onClick={(e) => {
                             e.stopPropagation()
                             e.preventDefault()
                         }}
                     >
                         <span className="sr-only">Open menu</span>
-                        <MoreHorizontal className="h-4 w-4" />
+                        <MoreHorizontal className="h-3.5 w-3.5" />
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48" onClick={(e) => e.stopPropagation()}>
@@ -552,130 +575,111 @@ function SalesOrderDetail({ order, role }: {
     const isAdminOrSuper = role === "admin" || role === "super";
 
     return (
-        <div className="bg-gradient-to-r from-blue-50 to-cyan-50 dark:from-slate-900 dark:to-slate-800 p-4 md:p-6 rounded-lg">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 md:gap-6 mb-4 md:mb-6">
-                {/* Customer Details - Grid Col 1 */}
-                <div className="space-y-2">
-                    <h4 className="font-semibold text-sm text-primary flex items-center gap-2">
-                        <UserCheck2Icon className="h-4 w-4" />
-                        <span className="hidden md:inline">Customer Details</span>
-                        <span className="md:hidden">Customer</span>
+        <div className="bg-slate-50/90 dark:bg-slate-900/70 p-3.5 md:p-4 border-t border-slate-200/80 dark:border-slate-800 font-sans">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-3.5">
+                {/* Customer Details */}
+                <div className="bg-white dark:bg-slate-800/90 p-3 rounded-xl border border-slate-200/70 dark:border-slate-700/70 space-y-1">
+                    <h4 className="font-semibold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                        <UserCheck2Icon className="h-3.5 w-3.5 text-blue-600" />
+                        <span>Pelanggan</span>
                     </h4>
-                    <p className="text-sm font-medium">{order.customer.name}</p>
-                    <p className="text-xs md:text-sm text-muted-foreground text-wrap">
-                        {order.customer.address?.substring(0, 60) ?? "No address provided"}
-                        {order.customer.address && order.customer.address.length > 60 ? "..." : ""}
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100">{order.customer.name}</p>
+                    {order.customer.branch && (
+                        <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                            Cabang: {order.customer.branch}
+                        </p>
+                    )}
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 whitespace-normal">
+                        {order.customer.address || "Alamat belum diisi"}
                     </p>
                 </div>
 
-                {/* Order Info - Grid Col 2 */}
-                <div className="space-y-2">
-                    <h4 className="font-semibold text-sm text-primary">
-                        <span className="hidden md:inline">Order Info</span>
-                        <span className="md:hidden">Info</span>
+                {/* Order Info */}
+                <div className="bg-white dark:bg-slate-800/90 p-3 rounded-xl border border-slate-200/70 dark:border-slate-700/70 space-y-1.5">
+                    <h4 className="font-semibold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Info Kontrak SO
                     </h4>
-                    <div className="flex items-center gap-2">
-                        <Badge variant="outline" className="capitalize text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline" className="capitalize text-[10px] px-2 py-0">
                             {order.type.toLowerCase()}
                         </Badge>
                         {order.type === "SUPPORT" && (
-                            <Badge variant="secondary" className="bg-green-100 text-green-700 text-xs">
-                                Support
+                            <Badge variant="secondary" className="bg-rose-50 text-rose-700 border-rose-200 text-[10px] px-2 py-0">
+                                Support / No Charge
                             </Badge>
                         )}
                     </div>
-                    <p className="text-xs md:text-sm text-muted-foreground">
-                        {format(new Date(order.soDate), "dd MMM yyyy")}
+                    <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                        Tgl SO: {format(new Date(order.soDate), "dd MMM yyyy")}
                     </p>
-                </div>
-
-                {/* Document Status - Grid Col 3 */}
-                <div className="space-y-2">
-                    <h4 className="font-semibold text-sm text-primary">
-                        <span className="hidden md:inline">Document Status</span>
-                        <span className="md:hidden">Documents</span>
-                    </h4>
-                    {Array.isArray(order.documents) && order.documents.length > 0 ? (
-                        <ul className="space-y-1 text-xs md:text-sm">
-                            {renderDocumentStatus(order.documents)}
-                        </ul>
-                    ) : (
-                        <p className="text-xs md:text-sm text-muted-foreground">No documents yet</p>
+                    {isAdminOrSuper && (
+                        <div className="pt-1 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
+                            <span className="text-[11px] text-slate-500">Total Kontrak:</span>
+                            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                Rp {formatIDR(total.toNumber())}
+                            </span>
+                        </div>
                     )}
                 </div>
 
-                {/* Cancel Button - Grid Col 4 */}
-                <div className="flex md:justify-end items-start md:items-center">
-                    <CancelSOButton
-                        id={order.id}
-                        disabled={order.status === "PAID" || order.status === "PARTIALLY_PAID"}
-                    />
+                {/* Document Status */}
+                <div className="bg-white dark:bg-slate-800/90 p-3 rounded-xl border border-slate-200/70 dark:border-slate-700/70 space-y-1.5">
+                    <h4 className="font-semibold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Kelengkapan Dokumen
+                    </h4>
+                    {Array.isArray(order.documents) && order.documents.length > 0 ? (
+                        <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-xs">
+                            {renderDocumentStatus(order.documents)}
+                        </ul>
+                    ) : (
+                        <p className="text-[11px] text-slate-400 italic">Belum ada dokumen</p>
+                    )}
                 </div>
-            </div>
 
-            {isAdminOrSuper && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 mb-4 md:mb-6">
-                    {/* Financial Summary */}
-                    <div className="bg-white dark:bg-slate-800 p-3 md:p-4 rounded-lg border">
-                        <h4 className="font-semibold text-sm text-primary mb-2 md:mb-3">
-                            <span className="hidden md:inline">Financial Summary</span>
-                            <span className="md:hidden">Financials</span>
+                {/* Quick Actions & Cancel */}
+                <div className="bg-white dark:bg-slate-800/90 p-3 rounded-xl border border-slate-200/70 dark:border-slate-700/70 flex flex-col justify-between gap-2">
+                    <div>
+                        <h4 className="font-semibold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                            Tindakan Cepat
                         </h4>
-                        <div className="space-y-1 md:space-y-2">
-                            <div className="flex justify-between items-center">
-                                <span className="text-xs md:text-sm text-muted-foreground">Subtotal</span>
-                                <span className="text-xs md:text-sm font-medium">
-                                    Rp {formatIDR(total.toNumber())}
-                                </span>
-                            </div>
-                            <div className="flex justify-between items-center border-t pt-1 md:pt-2">
-                                <span className="text-xs md:text-sm font-semibold">Total</span>
-                                <span className="text-sm md:text-lg font-bold text-green-600">
-                                    Rp {formatIDR(total.toNumber())}
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Quick Actions */}
-                    <div className="bg-white dark:bg-slate-800 p-3 md:p-4 rounded-lg border">
-                        <h4 className="font-semibold text-sm text-primary mb-2 md:mb-3">
-                            <span className="hidden md:inline">Quick Actions</span>
-                            <span className="md:hidden">Actions</span>
-                        </h4>
-                        <div className="flex flex-wrap gap-2">
-                            <Button variant="outline" size="sm" className="text-xs h-8">
+                        <div className="flex flex-wrap gap-1.5">
+                            <Button variant="outline" size="sm" className="text-[11px] h-7 px-2.5 rounded-lg">
                                 <FileTextIcon className="h-3 w-3 mr-1" />
-                                Docs
+                                Dokumen
                             </Button>
-                            <Button variant="outline" size="sm" className="text-xs h-8">
+                            <Button variant="outline" size="sm" className="text-[11px] h-7 px-2.5 rounded-lg">
                                 <ReceiptText className="h-3 w-3 mr-1" />
                                 Invoice
                             </Button>
                         </div>
                     </div>
+                    <div className="flex justify-end pt-1">
+                        <CancelSOButton
+                            id={order.id}
+                            disabled={order.status === "PAID" || order.status === "PARTIALLY_PAID"}
+                        />
+                    </div>
                 </div>
-            )}
+            </div>
 
             {/* Order Items */}
             <div>
-                <h4 className="font-semibold text-sm text-primary mb-2 md:mb-3 flex items-center gap-2">
-                    <ShoppingCartIcon className="h-4 w-4" />
-                    <span className="hidden md:inline">Order Items</span>
-                    <span className="md:hidden">Items</span>
+                <h4 className="font-semibold text-xs text-slate-700 dark:text-slate-200 mb-2 flex items-center gap-1.5">
+                    <ShoppingCartIcon className="h-3.5 w-3.5 text-blue-600" />
+                    <span>Rincian Item Sales Order ({order.items.length})</span>
                 </h4>
-                <div className="rounded-lg border bg-white dark:bg-slate-800 overflow-hidden">
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-800/90 overflow-hidden">
                     <div className="hidden md:block">
                         <Table>
-                            <TableHeader className="bg-muted/50">
+                            <TableHeader className="bg-slate-50 dark:bg-slate-800/80">
                                 <TableRow>
-                                    <TableHead className="font-semibold text-xs md:text-sm">Product/Service</TableHead>
-                                    <TableHead className="text-right font-semibold text-xs md:text-sm">Qty</TableHead>
+                                    <TableHead className="font-semibold text-[11px] uppercase tracking-wider text-slate-500 h-8 py-1.5 px-3">Produk / Jasa</TableHead>
+                                    <TableHead className="text-right font-semibold text-[11px] uppercase tracking-wider text-slate-500 h-8 py-1.5 px-3">Qty</TableHead>
 
                                     {isAdminOrSuper && (
                                         <>
-                                            <TableHead className="text-right font-semibold text-xs md:text-sm">Unit Price</TableHead>
-                                            <TableHead className="text-right font-semibold text-xs md:text-sm">Subtotal</TableHead>
+                                            <TableHead className="text-right font-semibold text-[11px] uppercase tracking-wider text-slate-500 h-8 py-1.5 px-3">Harga Satuan</TableHead>
+                                            <TableHead className="text-right font-semibold text-[11px] uppercase tracking-wider text-slate-500 h-8 py-1.5 px-3">Subtotal</TableHead>
                                         </>
                                     )}
                                 </TableRow>
@@ -687,25 +691,25 @@ function SalesOrderDetail({ order, role }: {
                                     const subtotal = itemQty.times(itemPrice)
 
                                     return (
-                                        <TableRow key={item.id} className="hover:bg-muted/30">
-                                            <TableCell className="py-2 md:py-3">
-                                                <p className="font-medium text-xs md:text-sm">{item.name}</p>
+                                        <TableRow key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                            <TableCell className="py-2 px-3 whitespace-normal">
+                                                <p className="font-medium text-xs text-slate-800 dark:text-slate-100">{item.name}</p>
                                                 {item.description && (
-                                                    <p className="text-xs text-muted-foreground">
-                                                        {item.description.substring(0, 50)}{item.description.length > 50 ? "..." : ""}
+                                                    <p className="text-[11px] text-slate-500 line-clamp-1">
+                                                        {item.description}
                                                     </p>
                                                 )}
                                             </TableCell>
-                                            <TableCell className="text-right py-2 md:py-3">
-                                                {item.qty} {item.uom && <Badge variant="outline" className="ml-1 text-[10px]">{item.uom}</Badge>}
+                                            <TableCell className="text-right py-2 px-3 text-xs tabular-nums">
+                                                {item.qty} {item.uom && <Badge variant="outline" className="ml-1 text-[10px] px-1.5 py-0">{item.uom}</Badge>}
                                             </TableCell>
 
                                             {isAdminOrSuper && (
                                                 <>
-                                                    <TableCell className="text-right font-medium text-xs md:text-sm py-2 md:py-3">
+                                                    <TableCell className="text-right font-medium text-xs py-2 px-3 tabular-nums text-slate-700 dark:text-slate-300">
                                                         Rp {formatIDR(itemPrice.toNumber())}
                                                     </TableCell>
-                                                    <TableCell className="text-right font-medium text-green-600 text-xs md:text-sm py-2 md:py-3">
+                                                    <TableCell className="text-right font-semibold text-emerald-600 dark:text-emerald-400 text-xs py-2 px-3 tabular-nums">
                                                         Rp {formatIDR(subtotal.toNumber())}
                                                     </TableCell>
                                                 </>
@@ -715,11 +719,11 @@ function SalesOrderDetail({ order, role }: {
                                 })}
 
                                 {isAdminOrSuper && (
-                                    <TableRow className="bg-muted/30">
-                                        <TableCell colSpan={3} className="text-right font-semibold text-xs md:text-sm py-2 md:py-3">
-                                            Total
+                                    <TableRow className="bg-slate-50/80 dark:bg-slate-800/60">
+                                        <TableCell colSpan={3} className="text-right font-semibold text-xs py-2 px-3 text-slate-600 dark:text-slate-300">
+                                            Total Nilai SO
                                         </TableCell>
-                                        <TableCell className="text-right font-bold text-sm md:text-lg text-green-600 py-2 md:py-3">
+                                        <TableCell className="text-right font-bold text-xs sm:text-sm text-emerald-600 dark:text-emerald-400 py-2 px-3 tabular-nums">
                                             Rp {formatIDR(total.toNumber())}
                                         </TableCell>
                                     </TableRow>
@@ -729,57 +733,33 @@ function SalesOrderDetail({ order, role }: {
                     </div>
 
                     {/* Mobile view for order items */}
-                    <div className="md:hidden py-3 space-y-3">
+                    <div className="md:hidden p-2.5 space-y-2">
                         {order.items.map((item) => {
                             const itemQty = new Decimal(item.qty.toString())
                             const itemPrice = new Decimal(item.unitPrice.toString())
                             const subtotal = itemQty.times(itemPrice)
 
                             return (
-                                <div key={item.id} className="border rounded-lg p-3 bg-white">
-                                    <div className="flex justify-between items-start mb-2">
-                                        <div className="flex-1">
-                                            <p className="font-medium text-sm">{item.name}</p>
-                                            {item.description && (
-                                                <p className="text-xs text-muted-foreground mt-1">
-                                                    {item.description.substring(0, 60)}
-                                                    {item.description.length > 60 ? "..." : ""}
-                                                </p>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-2 text-xs">
-                                        <div>
-                                            <span className="text-muted-foreground">Qty: </span>
-                                            <span className="font-medium">{item.qty}</span>
-                                            {item.uom && (
-                                                <Badge variant="outline" className="ml-1 text-[10px]">
-                                                    {item.uom}
-                                                </Badge>
-                                            )}
-                                        </div>
+                                <div key={item.id} className="border border-slate-200/70 dark:border-slate-700 rounded-lg p-2.5 bg-white dark:bg-slate-900">
+                                    <p className="font-semibold text-xs text-slate-800 dark:text-slate-100">{item.name}</p>
+                                    {item.description && (
+                                        <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
+                                            {item.description}
+                                        </p>
+                                    )}
+                                    <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+                                        <span className="text-slate-500">
+                                            {item.qty} {item.uom || "unit"} {isAdminOrSuper && `× Rp ${formatIDR(itemPrice.toNumber())}`}
+                                        </span>
                                         {isAdminOrSuper && (
-                                            <div className="text-right">
-                                                <span className="text-muted-foreground">Price: </span>
-                                                <span className="font-medium">Rp {formatIDR(itemPrice.toNumber())}</span>
-                                            </div>
-                                        )}
-                                        {isAdminOrSuper && (
-                                            <div className="col-span-2 text-right border-t pt-1">
-                                                <span className="text-muted-foreground">Subtotal: </span>
-                                                <span className="font-medium text-green-600">Rp {formatIDR(subtotal.toNumber())}</span>
-                                            </div>
+                                            <span className="font-bold text-emerald-600 tabular-nums">
+                                                Rp {formatIDR(subtotal.toNumber())}
+                                            </span>
                                         )}
                                     </div>
                                 </div>
                             )
                         })}
-                        {isAdminOrSuper && (
-                            <div className="border-t pt-3 text-right">
-                                <span className="font-semibold text-sm">Total: </span>
-                                <span className="font-bold text-lg text-green-600">Rp {formatIDR(total.toNumber())}</span>
-                            </div>
-                        )}
                     </div>
                 </div>
             </div>
@@ -1122,50 +1102,47 @@ export function SalesOrderTable({
             {
                 accessorKey: "soNumber",
                 header: ({ column }) => (
-                    <DataTableColumnHeader column={column} title="SO Number" />
+                    <DataTableColumnHeader column={column} title="No. SO & Tgl" className="text-[11px]" />
                 ),
                 cell: ({ row }) => {
                     const order = row.original
                     const isSupport = order.type === "SUPPORT"
 
                     return (
-                        <div className="flex items-center gap-3">
-                            <div className={`flex items-center justify-center h-10 w-10 rounded-full ${isSupport
-                                ? "bg-red-100 dark:bg-red-900/50"
-                                : "bg-blue-100 dark:bg-blue-900/50"
-                                }`}>
-                                <FileTextIcon className={`h-5 w-5 ${isSupport
-                                    ? "text-red-600 dark:text-red-400"
-                                    : "text-blue-600 dark:text-blue-400"
-                                    }`} />
-                            </div>
-                            <div className="flex-1">
-                                <div className="flex items-center gap-2">
-                                    <p className="font-medium text-base">{order.soNumber}</p>
-                                </div>
-                                {order.spk && order.spk.length > 0 && (
-                                    <div className="mt-1 flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
-                                        {order.spk.map((s) => (
-                                            <Link
-                                                key={s.id}
-                                                href={`${getBasePathSPK(role)}?search=${encodeURIComponent(s.spkNumber)}`}
-                                                className="text-[10px] bg-amber-50 text-amber-700 hover:bg-amber-100 hover:text-amber-800 px-1.5 py-0.5 rounded-md border border-amber-200 font-semibold transition-colors flex items-center gap-1"
-                                            >
-                                                <FaToolbox className="h-2 w-2" />
-                                                {s.spkNumber}
-                                            </Link>
-                                        ))}
-                                    </div>
-                                )}
-                                <p className="text-sm text-muted-foreground">
-                                    {format(new Date(order.soDate), "dd MMM yyyy")}
-                                    {isSupport && (
-                                        <span className="inline-flex items-center rounded-full bg-red-100 dark:bg-red-900/50 px-2.5 py-0.5 text-xs text-red-800 dark:text-red-300 font-bold uppercase">
-                                            No Charge
-                                        </span>
+                        <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                                <span
+                                    className={cn(
+                                        "h-2 w-2 rounded-full shrink-0",
+                                        isSupport ? "bg-rose-500" : "bg-blue-600"
                                     )}
+                                />
+                                <p className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100 tracking-tight">
+                                    {order.soNumber}
                                 </p>
+                                {isSupport && (
+                                    <span className="inline-flex items-center rounded bg-rose-50 dark:bg-rose-950/60 px-1 py-0 text-[9px] text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-semibold uppercase">
+                                        Support
+                                    </span>
+                                )}
                             </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 pl-3.5">
+                                {format(new Date(order.soDate), "dd MMM yyyy")}
+                            </p>
+                            {order.spk && order.spk.length > 0 && (
+                                <div className="pl-3.5 pt-0.5 flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
+                                    {order.spk.map((s) => (
+                                        <Link
+                                            key={s.id}
+                                            href={`${getBasePathSPK(role)}?search=${encodeURIComponent(s.spkNumber)}`}
+                                            className="text-[10px] bg-amber-50/90 text-amber-700 hover:bg-amber-100 hover:text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800 px-1.5 py-0.5 rounded border border-amber-200/80 font-medium transition-colors inline-flex items-center gap-1"
+                                        >
+                                            <FaToolbox className="h-2 w-2 shrink-0" />
+                                            <span>{s.spkNumber}</span>
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     )
                 },
@@ -1173,21 +1150,26 @@ export function SalesOrderTable({
             {
                 accessorKey: "project.name",
                 header: ({ column }) => (
-                    <DataTableColumnHeader column={column} title="Project" />
+                    <DataTableColumnHeader column={column} title="Proyek & Pelanggan" className="text-[11px]" />
                 ),
                 cell: ({ row }) => {
                     const order = row.original
+                    const projectName = order.project?.name || "Tanpa Nama Proyek"
+                    const customerText = `${order.customer.name}${order.customer.branch ? ` • ${order.customer.branch}` : ""}`
                     return (
-                        <div className="flex items-center gap-3">
-                            <div className="flex items-center justify-center h-10 w-10 rounded-full bg-red-100 dark:bg-red-900/50">
-                                <FaToolbox className="h-5 w-5 text-red-600 dark:text-red-400" />
-                            </div>
-                            <div>
-                                <p className="font-bold uppercase text-wrap">{order.project?.name || "No Project"}</p>
-                                <p className="text-sm text-muted-foreground">
-                                    {order.customer.name} - Cabang : {order.customer.branch ?? "-"}
-                                </p>
-                            </div>
+                        <div className="space-y-0.5 min-w-0">
+                            <p
+                                className="font-semibold text-xs text-slate-800 dark:text-slate-100 line-clamp-1 leading-snug"
+                                title={projectName}
+                            >
+                                {projectName}
+                            </p>
+                            <p
+                                className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 leading-snug"
+                                title={customerText}
+                            >
+                                {customerText}
+                            </p>
                         </div>
                     )
                 },
@@ -1195,7 +1177,7 @@ export function SalesOrderTable({
             {
                 accessorKey: "status",
                 header: ({ column }) => (
-                    <DataTableColumnHeader column={column} title="Status" className="text-right" />
+                    <DataTableColumnHeader column={column} title="Status" className="text-[11px]" />
                 ),
                 cell: ({ row }) => {
                     const order = row.original;
@@ -1203,91 +1185,21 @@ export function SalesOrderTable({
                     const has = (t: "QUOTATION" | "PO" | "BAP" | "INVOICE" | "PAYMENT_RECEIPT") =>
                         docs.some((d) => d.docType === t);
 
-                    const isSupport = order.type === "SUPPORT";
-
                     if (has("PAYMENT_RECEIPT")) {
                         return (
-                            <div className="flex items-center">
-                                <Badge className="bg-green-100 text-green-700 hover:bg-green-200 border-green-200 rounded-md px-2.5 py-0.5 dark:bg-green-900/30 dark:text-green-300 dark:border-green-800">
-                                    <CheckCircle2 className="mr-1 h-3 w-3" />
-                                    Paid
-                                </Badge>
-                                {isSupport && (
-                                    <div className="ml-1 relative">
-                                        <motion.div
-                                            className="h-2 w-2 rounded-full bg-red-500"
-                                            animate={{
-                                                opacity: [0.6, 1, 0.6],
-                                                scale: [1, 1.2, 1],
-                                                boxShadow: [
-                                                    "0 0 0 0 rgba(239, 68, 68, 0)",
-                                                    "0 0 0 4px rgba(239, 68, 68, 0.3)",
-                                                    "0 0 0 0 rgba(239, 68, 68, 0)"
-                                                ]
-                                            }}
-                                            transition={{
-                                                duration: 2,
-                                                repeat: Infinity,
-                                                ease: "easeInOut"
-                                            }}
-                                        />
-                                        <motion.div
-                                            className="absolute inset-0 h-2 w-2 rounded-full bg-red-500"
-                                            animate={{
-                                                scale: [1, 1.8],
-                                                opacity: [0.7, 0]
-                                            }}
-                                            transition={{
-                                                duration: 1.5,
-                                                repeat: Infinity
-                                            }}
-                                        />
-                                    </div>
-                                )}
-                            </div>
+                            <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">
+                                <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+                                <span>Paid</span>
+                            </span>
                         );
                     }
 
                     if (has("INVOICE")) {
                         return (
-                            <div className="flex items-center">
-                                <Badge className="bg-blue-100 text-blue-700 hover:bg-blue-200 border-blue-200 rounded-md px-2.5 py-0.5 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800">
-                                    <ReceiptText className="mr-1 h-3 w-3" />
-                                    Invoiced
-                                </Badge>
-                                {isSupport && (
-                                    <div className="ml-1 relative">
-                                        <motion.div
-                                            className="h-2 w-2 rounded-full bg-red-500"
-                                            animate={{
-                                                opacity: [0.6, 1, 0.6],
-                                                scale: [1, 1.2, 1],
-                                                boxShadow: [
-                                                    "0 0 0 0 rgba(239, 68, 68, 0)",
-                                                    "0 0 0 4px rgba(239, 68, 68, 0.3)",
-                                                    "0 0 0 0 rgba(239, 68, 68, 0)"
-                                                ]
-                                            }}
-                                            transition={{
-                                                duration: 2,
-                                                repeat: Infinity,
-                                                ease: "easeInOut"
-                                            }}
-                                        />
-                                        <motion.div
-                                            className="absolute inset-0 h-2 w-2 rounded-full bg-red-500"
-                                            animate={{
-                                                scale: [1, 1.8],
-                                                opacity: [0.7, 0]
-                                            }}
-                                            transition={{
-                                                duration: 1.5,
-                                                repeat: Infinity
-                                            }}
-                                        />
-                                    </div>
-                                )}
-                            </div>
+                            <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800">
+                                <ReceiptText className="h-3 w-3 text-sky-600 shrink-0" />
+                                <span>Invoiced</span>
+                            </span>
                         );
                     }
 
@@ -1295,43 +1207,10 @@ export function SalesOrderTable({
                     const config = statusConfig[status] || statusConfig.DRAFT;
 
                     return (
-                        <div className="flex items-center">
-                            <Badge className={`rounded-md px-3.5 py-1.5 uppercase font-bold ${config.className}`}>
-                                {config.label}
-                            </Badge>
-                            {isSupport && (
-                                <div className="ml-1 relative">
-                                    <motion.div
-                                        className="h-2 w-2 rounded-full bg-red-500"
-                                        animate={{
-                                            opacity: [0.6, 1, 0.6],
-                                            scale: [1, 1.2, 1],
-                                            boxShadow: [
-                                                "0 0 0 0 rgba(239, 68, 68, 0)",
-                                                "0 0 0 4px rgba(239, 68, 68, 0.3)",
-                                                "0 0 0 0 rgba(239, 68, 68, 0)"
-                                            ]
-                                        }}
-                                        transition={{
-                                            duration: 2,
-                                            repeat: Infinity,
-                                            ease: "easeInOut"
-                                        }}
-                                    />
-                                    <motion.div
-                                        className="absolute inset-0 h-2 w-2 rounded-full bg-red-500"
-                                        animate={{
-                                            scale: [1, 1.8],
-                                            opacity: [0.7, 0]
-                                        }}
-                                        transition={{
-                                            duration: 1.5,
-                                            repeat: Infinity
-                                        }}
-                                    />
-                                </div>
-                            )}
-                        </div>
+                        <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${config.className}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${config.dotColor}`} />
+                            <span className="truncate">{config.label}</span>
+                        </span>
                     );
                 },
             },
@@ -1342,7 +1221,7 @@ export function SalesOrderTable({
             baseColumns.push({
                 id: "total",
                 header: ({ column }) => (
-                    <DataTableColumnHeader column={column} title="Total Amount" className="text-right" />
+                    <DataTableColumnHeader column={column} title="Nilai SO" className="text-right justify-end text-[11px]" />
                 ),
                 cell: ({ row }) => {
                     const order = row.original
@@ -1358,10 +1237,12 @@ export function SalesOrderTable({
                     }).format(total.toNumber())
 
                     return (
-                        <div className="text-right">
-                            <p className="font-bold text-green-600">Rp {formatted}</p>
-                            <p className="text-xs text-muted-foreground">
-                                {order.items.length} item{order.items.length !== 1 ? 's' : ''}
+                        <div className="text-right space-y-0.5">
+                            <p className="font-bold text-xs text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                Rp {formatted}
+                            </p>
+                            <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                                {order.items.length} item
                             </p>
                         </div>
                     )
@@ -1373,12 +1254,11 @@ export function SalesOrderTable({
             baseColumns.push({
                 id: "totalPR",
                 header: ({ column }) => (
-                    <DataTableColumnHeader column={column} title="Total PR" className="text-right" />
+                    <DataTableColumnHeader column={column} title="Estimasi PR" className="text-right justify-end text-[11px]" />
                 ),
                 cell: ({ row }) => {
                     const order = row.original as SalesOrder;
 
-                    // Ambil semua details dari semua purchaseRequest di semua SPK
                     const prItemsWithInfo = order.spk?.flatMap(spk =>
                         spk.purchaseRequest?.flatMap(pr =>
                             (pr.details ?? []).map((detail: any) => ({
@@ -1395,21 +1275,23 @@ export function SalesOrderTable({
 
                     const totalPR = prItemsWithInfo.reduce((sum, item) => sum.plus(item.total), new Decimal(0));
 
-                    // Total sales dari items
                     const totalSales = order.items.reduce((sum, item) => {
                         const itemQty = new Decimal(item.qty ?? 0);
                         const itemPrice = new Decimal(item.unitPrice ?? 0);
                         return sum.plus(itemQty.times(itemPrice));
                     }, new Decimal(0));
 
-                    if (totalPR.isZero()) return null;
+                    if (totalPR.isZero()) {
+                        return <div className="text-right text-[11px] text-slate-300 dark:text-slate-600">—</div>;
+                    }
 
-                    // Tentukan warna berdasarkan margin
-                    let colorClass = "text-green-600"; // default hijau
-                    if (totalPR.gt(totalSales)) {
-                        colorClass = "text-red-600"; // merah jika PR > total sales
-                    } else if (totalPR.div(totalSales).gte(0.8)) {
-                        colorClass = "text-yellow-600"; // kuning jika PR mendekati total sales (80%-100%)
+                    let colorClass = "text-slate-800 dark:text-slate-200";
+                    if (!totalSales.isZero()) {
+                        if (totalPR.gt(totalSales)) {
+                            colorClass = "text-rose-600 dark:text-rose-400";
+                        } else if (totalPR.div(totalSales).gte(0.8)) {
+                            colorClass = "text-amber-600 dark:text-amber-400";
+                        }
                     }
 
                     const formatted = new Intl.NumberFormat("id-ID", {
@@ -1417,23 +1299,23 @@ export function SalesOrderTable({
                         maximumFractionDigits: 0,
                     }).format(totalPR.toNumber());
 
-                    // Hitung persentase margin untuk tooltip
-                    const marginPercent = totalPR.div(totalSales).times(100).toFixed(0);
+                    const marginPercent = totalSales.isZero() ? "0" : totalPR.div(totalSales).times(100).toFixed(0);
 
                     return (
-                        <div className="text-right">
+                        <div className="text-right space-y-0.5">
                             <TooltipProvider>
                                 <Tooltip>
-                                    <TooltipTrigger>
-                                        <p className={`font-bold ${colorClass}`}>Rp {formatted}</p>
+                                    <TooltipTrigger asChild>
+                                        <p className={`font-bold text-xs tabular-nums ${colorClass}`}>
+                                            Rp {formatted}
+                                        </p>
                                     </TooltipTrigger>
-                                    <TooltipContent>
+                                    <TooltipContent className="text-xs">
                                         <span>
-                                            Margin: {marginPercent}% dari total sales.<br />
-                                            Total biaya PR dibanding total Sales Order:<br />
-                                            - 0–70%: Aman (Hijau)<br />
-                                            - 70–90%: Tipis (Kuning)<br />
-                                            - {'>'}100%: Overbudget (Merah)
+                                            Rasio PR: {marginPercent}% dari nilai SO.<br />
+                                            • 0–80%: Aman<br />
+                                            • 80–100%: Tipis (Kuning)<br />
+                                            • &gt;100%: Overbudget (Merah)
                                         </span>
                                     </TooltipContent>
                                 </Tooltip>
@@ -1447,55 +1329,15 @@ export function SalesOrderTable({
             });
         }
 
-        /*         if (isAdminOrSuper) {
-                    baseColumns.push({
-                        id: "uangMuka",
-                        header: ({ column }) => (
-                            <DataTableColumnHeader column={column} title="ACC Finance" className="text-right" />
-                        ),
-                        cell: ({ row }) => {
-                            const order = row.original as SalesOrder;
-        
-                            // Ambil semua UangMuka dari semua SPK dan PR
-                            const allUangMuka = order.spk?.flatMap(spk =>
-                                spk.purchaseRequest?.flatMap(pr => pr.uangMuka ?? []) ?? []
-                            ) ?? [];
-        
-                            if (allUangMuka.length === 0) return null;
-        
-                            // Total jumlah Uang Muka
-                            const totalUM = allUangMuka.reduce((sum, um) => {
-                                return sum.plus(new Decimal(um.jumlah ?? 0));
-                            }, new Decimal(0));
-        
-                            const formattedUM = new Intl.NumberFormat("id-ID", {
-                                minimumFractionDigits: 0,
-                                maximumFractionDigits: 0,
-                            }).format(totalUM.toNumber());
-        
-                            return (
-                                <div className="text-right space-y-1">
-                                    <p className="font-bold text-blue-600">Rp {formattedUM}</p>
-                                    <p className="text-xs text-muted-foreground">
-                                        {allUangMuka.length} item
-                                    </p>
-                                </div>
-                            );
-                        },
-                    });
-                } */
-
         if (isAdminOrSuper) {
             baseColumns.push({
                 id: "pertanggungjawaban",
                 header: ({ column }) => (
-                    <DataTableColumnHeader column={column} title="Total LPP" className="text-right" />
+                    <DataTableColumnHeader column={column} title="Realisasi LPP" className="text-right justify-end text-[11px]" />
                 ),
                 cell: ({ row }) => {
                     const order = row.original as SalesOrder;
 
-                    // Ambil semua Pertanggungjawaban dari semua UangMuka di semua PR di semua SPK
-                    // Hanya yang sudah punya rincian LPP (details)
                     const allPJ = order.spk?.flatMap(spk =>
                         spk.purchaseRequest?.flatMap(pr =>
                             pr.uangMuka?.flatMap(um =>
@@ -1504,22 +1346,23 @@ export function SalesOrderTable({
                         ) ?? []
                     ) ?? [];
 
-                    if (allPJ.length === 0) return null;
+                    if (allPJ.length === 0) {
+                        return <div className="text-right text-[11px] text-slate-300 dark:text-slate-600">—</div>;
+                    }
 
-                    // Total realisasi biaya & total sisa uang
                     const totalBiaya = allPJ.reduce((sum, pj) => sum.plus(new Decimal(pj.totalBiaya ?? 0)), new Decimal(0));
                     const totalSisa = allPJ.reduce((sum, pj) => sum.plus(new Decimal(pj.sisaUangDikembalikan ?? 0)), new Decimal(0));
 
-                    // Total sales dari items
                     const totalSales = order.items.reduce(
                         (sum, item) => sum.plus(new Decimal(item.qty ?? 0).times(new Decimal(item.unitPrice ?? 0))),
                         new Decimal(0)
                     );
 
-                    // Tentukan warna berdasarkan totalBiaya
-                    let colorClass = "text-green-600";
-                    if (totalBiaya.gt(totalSales)) colorClass = "text-red-600";
-                    else if (totalBiaya.div(totalSales).gte(0.8)) colorClass = "text-yellow-600";
+                    let colorClass = "text-emerald-600 dark:text-emerald-400";
+                    if (!totalSales.isZero()) {
+                        if (totalBiaya.gt(totalSales)) colorClass = "text-rose-600 dark:text-rose-400";
+                        else if (totalBiaya.div(totalSales).gte(0.8)) colorClass = "text-amber-600 dark:text-amber-400";
+                    }
 
                     const formattedBiaya = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(totalBiaya.toNumber());
                     const formattedSisa = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(totalSisa.toNumber());
@@ -1539,22 +1382,25 @@ export function SalesOrderTable({
                     );
 
                     return (
-                        <div className="text-right space-y-1">
+                        <div className="text-right space-y-0.5">
                             <TooltipProvider>
                                 <Tooltip>
-                                    <TooltipTrigger>
+                                    <TooltipTrigger asChild>
                                         <div>
-                                            <p className={`font-bold ${colorClass} text-right`}>Realisasi Biaya: Rp {formattedBiaya}</p>
-                                            <p className="text-xs text-muted-foreground text-right">Sisa Biaya: Rp {formattedSisa}</p>
+                                            <p className={`font-bold text-xs tabular-nums ${colorClass} text-right`}>
+                                                Rp {formattedBiaya}
+                                            </p>
+                                            <p className="text-[10px] text-slate-400 dark:text-slate-500 text-right tabular-nums">
+                                                Sisa: Rp {formattedSisa}
+                                            </p>
                                         </div>
                                     </TooltipTrigger>
-                                    <TooltipContent>
+                                    <TooltipContent className="text-xs">
                                         <span>
-                                            Margin biaya LPP: {marginPercent}% dari total sales.<br />
-                                            Total biaya dibanding total Sales Order:<br />
-                                            - 0–70%: Aman (Hijau)<br />
-                                            - 70–90%: Tipis (Kuning)<br />
-                                            - {'>'}100%: Overbudget (Merah)
+                                            Realisasi biaya LPP: {marginPercent}% dari nilai SO.<br />
+                                            • 0–80%: Aman (Hijau)<br />
+                                            • 80–100%: Tipis (Kuning)<br />
+                                            • &gt;100%: Overbudget (Merah)
                                         </span>
                                     </TooltipContent>
                                 </Tooltip>
@@ -1569,34 +1415,27 @@ export function SalesOrderTable({
         }
 
         if (isAdminOrSuper) {
-            // Kolom indikator tren
             baseColumns.push({
                 id: "trend",
                 header: ({ column }) => (
-                    <DataTableColumnHeader column={column} title="Trend Biaya" className="text-center" />
+                    <DataTableColumnHeader column={column} title="Rasio" className="text-center justify-center text-[11px]" />
                 ),
                 cell: ({ row }) => <TrendCell order={row.original} />,
             });
         }
 
-        // Kolom actions tetap ada untuk semua role
+        // Kolom actions tetap ada untuk semua role - Compact agar muat 100% di laptop
         baseColumns.push({
             id: "actions",
-            header: () => <span className="sr-only">Actions</span>,
+            header: () => <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 pr-2">Aksi</span>,
             cell: ({ row }) => {
                 const order = row.original
-                // Cek apakah order sudah memiliki SPK
                 const hasSPK = order.spk && order.spk.length > 0;
+                const isLockedSPK = hasSPK && ["BAST", "PARTIALLY_INVOICED", "INVOICED", "PARTIALLY_PAID", "PAID", "CANCELLED"].includes(order.status);
 
                 return (
-                    <div className="flex justify-end gap-2">
-                        <ActionsCell
-                            order={row.original}
-                            onDeleteSuccess={handleDeleteSuccess}
-                            role={role}
-                            userEmail={userEmail}
-                        />
-                        {/* Button Create SPK */}
+                    <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                        {/* Button Create / Cek SPK */}
                         <TooltipProvider>
                             <Tooltip>
                                 <TooltipTrigger asChild>
@@ -1604,94 +1443,91 @@ export function SalesOrderTable({
                                         <Button
                                             variant="default"
                                             size="sm"
-                                            disabled={hasSPK && ["BAST", "PARTIALLY_INVOICED", "INVOICED", "PARTIALLY_PAID", "PAID", "CANCELLED"].includes(order.status)}
-                                            onClick={() => hasSPK ?
-                                                router.push(`${getBasePathSPK(role)}?search=${encodeURIComponent(order.spk?.[0].spkNumber || '')}&page=1`) :
-                                                router.push(`${getBasePathSPK(role)}/create/${order.id}`)
+                                            disabled={isLockedSPK}
+                                            onClick={() =>
+                                                hasSPK
+                                                    ? router.push(`${getBasePathSPK(role)}?search=${encodeURIComponent(order.spk?.[0].spkNumber || "")}&page=1`)
+                                                    : router.push(`${getBasePathSPK(role)}/create/${order.id}`)
                                             }
-                                            className={hasSPK ?
-                                                (["BAST", "PARTIALLY_INVOICED", "INVOICED", "PARTIALLY_PAID", "PAID", "CANCELLED"].includes(order.status) ?
-                                                    "bg-gray-400 cursor-not-allowed" :
-                                                    "bg-gradient-to-r from-green-400 to-emerald-500 hover:from-green-500 hover:to-emerald-600 text-white shadow-lg shadow-green-500/30 dark:shadow-green-600/30") :
-                                                "bg-gradient-to-r from-blue-400 to-cyan-500 hover:from-blue-500 hover:to-cyan-600 text-white shadow-lg shadow-blue-500/30 dark:shadow-blue-600/30"
-                                            }
+                                            className={cn(
+                                                "h-7 px-2 text-[11px] font-semibold rounded-md shadow-none transition-colors",
+                                                hasSPK
+                                                    ? isLockedSPK
+                                                        ? "bg-slate-200 text-slate-500 dark:bg-slate-800 dark:text-slate-500 cursor-not-allowed"
+                                                        : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                                                    : "bg-blue-600 hover:bg-blue-700 text-white"
+                                            )}
                                         >
-                                            {hasSPK ?
-                                                (["BAST", "PARTIALLY_INVOICED", "INVOICED", "PARTIALLY_PAID", "PAID", "CANCELLED"].includes(order.status) ?
-                                                    "SPK Created" :
-                                                    "Cek SPK") :
-                                                "+ Create SPK"
-                                            }
+                                            {hasSPK ? (isLockedSPK ? "SPK" : "Cek SPK") : "+ SPK"}
                                         </Button>
                                     </span>
                                 </TooltipTrigger>
-                                {hasSPK && (
-                                    <TooltipContent>
-                                        {["BAST", "PARTIALLY_INVOICED", "INVOICED", "PARTIALLY_PAID", "PAID", "CANCELLED"].includes(order.status) ?
-                                            "Tidak dapat mengakses SPK karena order sudah diproses lebih lanjut" :
-                                            "SPK untuk Sales Order ini sudah dibuat"
-                                        }
-                                    </TooltipContent>
-                                )}
+                                <TooltipContent className="text-xs">
+                                    {hasSPK
+                                        ? isLockedSPK
+                                            ? "SPK sudah ditutup/diproses lebih lanjut"
+                                            : "Lihat SPK untuk Sales Order ini"
+                                        : "Buat SPK baru untuk Sales Order ini"}
+                                </TooltipContent>
                             </Tooltip>
                         </TooltipProvider>
-                        {/* PDF hanya untuk admin/super */}
+
                         {isAdminOrSuper && (
                             <>
-                                <Dialog
-                                    open={pdfActions.pdfDialogOpen}
-                                    onOpenChange={pdfActions.setPdfDialogOpen}
-                                >
-                                    <DialogTrigger asChild>
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => pdfActions.handlePreview(order)}
-                                            className="cursor-pointer hover:bg-cyan-700 hover:text-white dark:hover:bg-cyan-700"
-                                        >
-                                            <EyeIcon className="h-4 w-4 mr-1" />
-                                            Preview
-                                        </Button>
-                                    </DialogTrigger>
-                                    <DialogContent className="max-w-5xl gap-0 overflow-hidden p-0 sm:max-w-5xl">
-                                        <DialogHeader className="sr-only">
-                                            <DialogTitle>
-                                                Preview Sales Order - {order.soNumber}
-                                            </DialogTitle>
-                                        </DialogHeader>
-                                        {pdfActions.selectedOrder && (
-                                            <SalesOrderPdfPreview formData={pdfActions.selectedOrder} />
-                                        )}
-                                    </DialogContent>
-                                </Dialog>
-
                                 {/* Button Create Quotation */}
                                 <TooltipProvider>
                                     <Tooltip>
                                         <TooltipTrigger asChild>
                                             <Button
-                                                variant="default"
+                                                variant="outline"
                                                 size="sm"
                                                 onClick={() => router.push(`/admin-area/sales/quotation/create/${order.id}`)}
-                                                className="bg-gradient-to-r from-green-400 to-emerald-500 hover:from-green-500 hover:to-emerald-600 text-white shadow-lg shadow-green-500/30 dark:shadow-green-600/30 cursor-pointer"
+                                                className="h-7 px-2 text-[11px] font-semibold rounded-md border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 cursor-pointer"
                                             >
-                                                + Quotation
+                                                + Quot
                                             </Button>
                                         </TooltipTrigger>
-                                        <TooltipContent>
-                                            Buat Quotation baru untuk Sales Order ini
+                                        <TooltipContent className="text-xs">
+                                            Buat Quotation dari Sales Order ini
+                                        </TooltipContent>
+                                    </Tooltip>
+                                </TooltipProvider>
+
+                                {/* Button Preview PDF */}
+                                <TooltipProvider>
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => pdfActions.handlePreview(order)}
+                                                className="h-7 px-2 text-[11px] font-medium rounded-md border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                            >
+                                                <EyeIcon className="h-3.5 w-3.5 mr-1 text-slate-500" />
+                                                PDF
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent className="text-xs">
+                                            Preview & Cetak PDF Sales Order
                                         </TooltipContent>
                                     </Tooltip>
                                 </TooltipProvider>
                             </>
                         )}
+
+                        <ActionsCell
+                            order={row.original}
+                            onDeleteSuccess={handleDeleteSuccess}
+                            role={role}
+                            userEmail={userEmail}
+                        />
                     </div>
                 )
             },
         })
 
         return baseColumns
-    }, [isAdminOrSuper, pdfActions, router, handleDeleteSuccess, role])
+    }, [isAdminOrSuper, pdfActions, router, handleDeleteSuccess, role, userEmail])
 
     const table = useReactTable({
         data: salesOrders,
@@ -1709,7 +1545,7 @@ export function SalesOrderTable({
     })
 
     return (
-        <Card className="border-none shadow-lg">
+        <Card className="border-none shadow-none bg-transparent font-sans">
             <CardContent className="p-0">
                 {/* Sales Order Summary untuk Admin/Super */}
                 {(role === "admin" || role === "super") && (
@@ -1724,18 +1560,15 @@ export function SalesOrderTable({
                 {isLoading ? (
                     <>
                         {/* Mobile & Tablet Skeleton */}
-                        <div className="lg:hidden space-y-2 p-2">
+                        <div className="lg:hidden space-y-2 p-2.5">
                             {[...Array(5)].map((_, i) => (
-                                <div key={i} className="border rounded-lg p-3 bg-white">
+                                <div key={i} className="border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 bg-white dark:bg-slate-900">
                                     <div className="flex items-center justify-between mb-2">
-                                        <div className="flex items-center gap-2">
-                                            <Skeleton className="h-8 w-8 rounded-full" />
-                                            <div className="space-y-1">
-                                                <Skeleton className="h-3 w-24" />
-                                                <Skeleton className="h-2 w-16" />
-                                            </div>
+                                        <div className="space-y-1">
+                                            <Skeleton className="h-3.5 w-28" />
+                                            <Skeleton className="h-2.5 w-20" />
                                         </div>
-                                        <Skeleton className="h-5 w-12" />
+                                        <Skeleton className="h-5 w-16 rounded-full" />
                                     </div>
                                     <Skeleton className="h-3 w-full mb-1" />
                                     <Skeleton className="h-3 w-2/3" />
@@ -1744,19 +1577,18 @@ export function SalesOrderTable({
                         </div>
 
                         {/* Desktop Skeleton */}
-                        <div className="hidden lg:block space-y-4 p-6">
+                        <div className="hidden lg:block space-y-2.5 p-4">
                             {[...Array(5)].map((_, i) => (
                                 <div
                                     key={i}
-                                    className="flex items-center space-x-4 p-4 border rounded-lg"
+                                    className="flex items-center space-x-4 py-2.5 px-3 border border-slate-100 dark:border-slate-800 rounded-lg"
                                 >
-                                    <Skeleton className="h-12 w-12 rounded-full" />
-                                    <div className="space-y-2 flex-grow">
-                                        <Skeleton className="h-4 w-48" />
-                                        <Skeleton className="h-3 w-32" />
+                                    <div className="space-y-1.5 flex-grow">
+                                        <Skeleton className="h-3.5 w-44" />
+                                        <Skeleton className="h-2.5 w-32" />
                                     </div>
-                                    <Skeleton className="h-6 w-20" />
-                                    <Skeleton className="h-8 w-24" />
+                                    <Skeleton className="h-5 w-20 rounded-full" />
+                                    <Skeleton className="h-7 w-24 rounded-md" />
                                 </div>
                             ))}
                         </div>
@@ -1764,86 +1596,78 @@ export function SalesOrderTable({
                 ) : (
                     <>
                         {/* Mobile & Tablet View */}
-                        <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-4 p-2">
+                        <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-2.5 p-2.5">
                             {salesOrders.map((order) => {
                                 const hasSPK = order.spk && order.spk.length > 0;
+                                const isLockedSPK = hasSPK && ["BAST", "PARTIALLY_INVOICED", "INVOICED", "PARTIALLY_PAID", "PAID", "CANCELLED"].includes(order.status);
+                                const statusCfg = statusConfig[order.status as OrderStatus] || statusConfig.DRAFT;
 
                                 return (
                                     <div
                                         key={order.id}
                                         className={cn(
-                                            "border rounded-lg bg-white dark:bg-slate-800 transition-colors h-full flex flex-col shadow-sm hover:shadow-md",
-                                            highlightId === order.id ? "bg-yellow-100 border-yellow-300" : ""
+                                            "border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 transition-colors h-full flex flex-col shadow-2xs",
+                                            highlightId === order.id ? "bg-yellow-50/80 border-yellow-300" : ""
                                         )}
                                     >
                                         <div className="p-3 flex-1 flex flex-col">
-                                            <div className="flex items-center justify-between mb-2">
-                                                <div className="flex items-center gap-2 flex-1 min-w-0">
-                                                    <div className="flex items-center justify-center h-8 w-8 rounded-full bg-blue-100 flex-shrink-0">
-                                                        <FileTextIcon className="h-4 w-4 text-blue-600" />
-                                                    </div>
-                                                    <div className="min-w-0 flex-1">
-                                                        <p className="font-bold text-xs truncate">{order.soNumber}</p>
-                                                        <p className="text-xs text-muted-foreground">
-                                                            {format(new Date(order.soDate), "dd MMM yy")}
+                                            <div className="flex items-start justify-between gap-2 mb-2">
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="h-2 w-2 rounded-full bg-blue-600 shrink-0" />
+                                                        <p className="font-mono font-bold text-xs text-slate-900 dark:text-white truncate">
+                                                            {order.soNumber}
                                                         </p>
                                                     </div>
+                                                    <p className="text-[11px] text-slate-500 pl-3.5">
+                                                        {format(new Date(order.soDate), "dd MMM yyyy")}
+                                                    </p>
                                                 </div>
-                                                <Badge className={cn(
-                                                    "rounded px-2 py-0.5 text-xs uppercase font-semibold flex-shrink-0 ml-1",
-                                                    statusConfig[order.status as OrderStatus]?.className || statusConfig.DRAFT.className
+                                                <span className={cn(
+                                                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold shrink-0",
+                                                    statusCfg.className
                                                 )}>
-                                                    {statusConfig[order.status as OrderStatus]?.label || "Draft"}
-                                                </Badge>
+                                                    <span className={`h-1.5 w-1.5 rounded-full ${statusCfg.dotColor}`} />
+                                                    {statusCfg.label}
+                                                </span>
                                             </div>
 
-                                            <div className="space-y-1 text-xs">
-                                                <div className="flex items-center gap-1">
-                                                    <FaToolbox className="h-3 w-3 text-red-500 flex-shrink-0" />
-                                                    <span className="font-medium text-wrap">{order.project?.name || "No Project"}</span>
-                                                </div>
-                                                <div className="flex items-center gap-1">
-                                                    <UserCheck2Icon className="h-3 w-3 text-purple-500 flex-shrink-0" />
-                                                    <span className="text-xs font-bold">{order.customer.branch}</span>
-                                                </div>
+                                            <div className="space-y-0.5 text-xs mb-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                                                <p className="font-semibold text-slate-800 dark:text-slate-100 line-clamp-1">
+                                                    {order.project?.name || "Tanpa Nama Proyek"}
+                                                </p>
+                                                <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
+                                                    {order.customer.name} {order.customer.branch ? `• ${order.customer.branch}` : ""}
+                                                </p>
                                             </div>
 
                                             {/* Detail Items untuk mobile */}
-                                            <div className="mt-2 space-y-2 text-xs">
-                                                <div className="font-medium text-green-600">Items:</div>
+                                            <div className="space-y-1 text-[11px]">
                                                 {order.items.slice(0, 2).map((item, idx) => {
                                                     const itemTotal = isAdminOrSuper ? item.qty * item.unitPrice : 0;
                                                     return (
-                                                        <div key={idx} className="flex justify-between items-center">
+                                                        <div key={idx} className="flex justify-between items-center text-slate-600 dark:text-slate-300">
                                                             <span className="truncate flex-1">
-                                                                {item.qty} x {item.name}
+                                                                {item.qty}× {item.name}
                                                             </span>
-                                                            <span className={`font-medium ml-2 flex-shrink-0 whitespace-nowrap ${isAdminOrSuper ? 'text-green-600' : 'text-gray-400 italic'
-                                                                }`}>
-                                                                {isAdminOrSuper
-                                                                    ? `Rp ${itemTotal.toLocaleString('id-ID')}`
-                                                                    : '***'
-                                                                }
+                                                            <span className="font-medium ml-2 shrink-0 tabular-nums text-slate-800 dark:text-slate-200">
+                                                                {isAdminOrSuper ? `Rp ${itemTotal.toLocaleString("id-ID")}` : "***"}
                                                             </span>
                                                         </div>
                                                     );
                                                 })}
 
-                                                {/* Tampilkan item tambahan jika expanded */}
                                                 {expandedItems[order.id] && order.items.length > 2 && (
                                                     <>
                                                         {order.items.slice(2).map((item, idx) => {
                                                             const itemTotal = isAdminOrSuper ? item.qty * item.unitPrice : 0;
                                                             return (
-                                                                <div key={idx + 2} className="flex justify-between items-center">
+                                                                <div key={idx + 2} className="flex justify-between items-center text-slate-600 dark:text-slate-300">
                                                                     <span className="truncate flex-1">
-                                                                        {item.qty} x {item.name}
+                                                                        {item.qty}× {item.name}
                                                                     </span>
-                                                                    <span className="font-medium text-green-600 ml-2 flex-shrink-0 whitespace-nowrap">
-                                                                        {isAdminOrSuper
-                                                                            ? `Rp ${itemTotal.toLocaleString('id-ID')}`
-                                                                            : '***'
-                                                                        }
+                                                                    <span className="font-medium ml-2 shrink-0 tabular-nums text-slate-800 dark:text-slate-200">
+                                                                        {isAdminOrSuper ? `Rp ${itemTotal.toLocaleString("id-ID")}` : "***"}
                                                                     </span>
                                                                 </div>
                                                             );
@@ -1851,21 +1675,21 @@ export function SalesOrderTable({
                                                     </>
                                                 )}
 
-                                                {/* Button untuk show/hide items */}
                                                 {order.items.length > 2 && (
                                                     <button
+                                                        type="button"
                                                         onClick={() => toggleItemsExpanded(order.id)}
-                                                        className="flex items-center gap-1 text-blue-600 hover:text-blue-700 text-xs font-medium mt-1"
+                                                        className="flex items-center gap-1 text-blue-600 hover:text-blue-700 text-[11px] font-medium pt-0.5"
                                                     >
                                                         {expandedItems[order.id] ? (
                                                             <>
                                                                 <ChevronUp className="h-3 w-3" />
-                                                                Show Less
+                                                                Sembunyikan
                                                             </>
                                                         ) : (
                                                             <>
                                                                 <Plus className="h-3 w-3" />
-                                                                +{order.items.length - 2} more items
+                                                                +{order.items.length - 2} item lainnya
                                                             </>
                                                         )}
                                                     </button>
@@ -1873,87 +1697,65 @@ export function SalesOrderTable({
                                             </div>
 
                                             {isAdminOrSuper && (
-                                                <div className="mt-2 pt-2 border-t border-gray-100">
-                                                    <div className="flex justify-between items-center">
-                                                        <p className="text-xs font-bold uppercase">Total Amount</p>
-                                                        <p className="font-bold text-green-600 text-sm">
-                                                            Rp {order.items.reduce((sum, item) => sum + (item.qty * item.unitPrice), 0).toLocaleString("id-ID")}
-                                                        </p>
-                                                    </div>
+                                                <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
+                                                    <span className="text-[11px] font-semibold text-slate-500">Total Nilai SO</span>
+                                                    <span className="font-bold text-emerald-600 dark:text-emerald-400 text-xs tabular-nums">
+                                                        Rp {order.items.reduce((sum, item) => sum + item.qty * item.unitPrice, 0).toLocaleString("id-ID")}
+                                                    </span>
                                                 </div>
                                             )}
 
                                             {/* Actions untuk mobile */}
-                                            <div className="mt-auto pt-3 flex justify-end gap-1 border-t border-gray-100 dark:border-gray-700">
+                                            <div className="mt-auto pt-2.5 flex items-center justify-end gap-1.5 border-t border-slate-100 dark:border-slate-800">
+                                                <Button
+                                                    variant="default"
+                                                    size="sm"
+                                                    disabled={isLockedSPK}
+                                                    onClick={() =>
+                                                        hasSPK
+                                                            ? router.push(`${getBasePathSPK(role)}?search=${encodeURIComponent(order.spk?.[0].spkNumber || "")}&page=1`)
+                                                            : router.push(`${getBasePathSPK(role)}/create/${order.id}`)
+                                                    }
+                                                    className={cn(
+                                                        "h-7 px-2.5 text-[11px] font-semibold rounded-md shadow-none",
+                                                        hasSPK
+                                                            ? isLockedSPK
+                                                                ? "bg-slate-200 text-slate-500 cursor-not-allowed"
+                                                                : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                                                            : "bg-blue-600 hover:bg-blue-700 text-white"
+                                                    )}
+                                                >
+                                                    {hasSPK ? (isLockedSPK ? "SPK" : "Cek SPK") : "+ SPK"}
+                                                </Button>
+
+                                                {isAdminOrSuper && (
+                                                    <>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => router.push(`/admin-area/sales/quotation/create/${order.id}`)}
+                                                            className="h-7 px-2.5 text-[11px] font-semibold rounded-md border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100"
+                                                        >
+                                                            + Quot
+                                                        </Button>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => pdfActions.handlePreview(order)}
+                                                            className="h-7 px-2 text-[11px] font-medium rounded-md border-slate-200 text-slate-700"
+                                                        >
+                                                            <EyeIcon className="h-3.5 w-3.5 mr-1 text-slate-500" />
+                                                            PDF
+                                                        </Button>
+                                                    </>
+                                                )}
+
                                                 <ActionsCell
                                                     order={order}
                                                     onDeleteSuccess={handleDeleteSuccess}
                                                     role={role}
                                                     userEmail={userEmail}
                                                 />
-
-
-                                                {/* Create SPK Button */}
-                                                <TooltipProvider>
-                                                    <Tooltip>
-                                                        <TooltipTrigger asChild>
-                                                            <span>
-                                                                <Button
-                                                                    variant="default"
-                                                                    size="sm"
-                                                                    disabled={hasSPK && ["BAST", "PARTIALLY_INVOICED", "INVOICED", "PARTIALLY_PAID", "PAID", "CANCELLED"].includes(order.status)}
-                                                                    onClick={() => hasSPK ?
-                                                                        router.push(`${getBasePathSPK(role)}?search=${encodeURIComponent(order.spk?.[0].spkNumber || '')}&page=1`) :
-                                                                        router.push(`${getBasePathSPK(role)}/create/${order.id}`)
-                                                                    }
-                                                                    className={hasSPK ?
-                                                                        (["BAST", "PARTIALLY_INVOICED", "INVOICED", "PARTIALLY_PAID", "PAID", "CANCELLED"].includes(order.status) ?
-                                                                            "bg-gray-400 cursor-not-allowed" :
-                                                                            "bg-gradient-to-r from-green-400 to-emerald-500 hover:from-green-500 hover:to-emerald-600 text-white shadow-lg shadow-green-500/30 dark:shadow-green-600/30") :
-                                                                        "bg-gradient-to-r from-blue-400 to-cyan-500 hover:from-blue-500 hover:to-cyan-600 text-white shadow-lg shadow-blue-500/30 dark:shadow-blue-600/30"
-                                                                    }
-                                                                >
-                                                                    {hasSPK ?
-                                                                        (["BAST", "PARTIALLY_INVOICED", "INVOICED", "PARTIALLY_PAID", "PAID", "CANCELLED"].includes(order.status) ?
-                                                                            "SPK Created" :
-                                                                            "Cek SPK") :
-                                                                        "+ Create SPK"
-                                                                    }
-                                                                </Button>
-                                                            </span>
-                                                        </TooltipTrigger>
-                                                        {hasSPK && (
-                                                            <TooltipContent>
-                                                                {["BAST", "PARTIALLY_INVOICED", "INVOICED", "PARTIALLY_PAID", "PAID", "CANCELLED"].includes(order.status) ?
-                                                                    "Tidak dapat mengakses SPK karena order sudah diproses lebih lanjut" :
-                                                                    "SPK untuk Sales Order ini sudah dibuat"
-                                                                }
-                                                            </TooltipContent>
-                                                        )}
-                                                    </Tooltip>
-                                                </TooltipProvider>
-                                                {isAdminOrSuper && (
-                                                    <>
-                                                        {/* Create Quotation Button */}
-                                                        <TooltipProvider>
-                                                            <Tooltip>
-                                                                <TooltipTrigger asChild>
-                                                                    <Button
-                                                                        variant="default"
-                                                                        size="sm"
-                                                                        onClick={() => router.push(`/admin-area/sales/quotation/create/${order.id}`)}
-                                                                        className="bg-gradient-to-r from-green-400 to-emerald-500 hover:from-green-500 hover:to-emerald-600 text-white shadow-lg shadow-green-500/30 dark:shadow-green-600/30 cursor-pointer"
-                                                                    >
-                                                                        + Quotation
-                                                                    </Button>
-                                                                </TooltipTrigger>
-                                                                <TooltipContent>
-                                                                    Buat Quotation baru untuk Sales Order ini
-                                                                </TooltipContent>
-                                                            </Tooltip>
-                                                        </TooltipProvider>
-                                                    </>
-                                                )}
                                             </div>
                                         </div>
                                     </div>
@@ -1961,14 +1763,20 @@ export function SalesOrderTable({
                             })}
                         </div>
 
-                        {/* Desktop View */}
-                        <div className="hidden lg:block rounded-b-lg">
+                        {/* Desktop View (Compact 100% Zoom Laptop Fit) */}
+                        <div className="hidden lg:block">
                             <Table>
-                                <TableHeader className="bg-muted/50">
+                                <TableHeader className="bg-slate-50/90 dark:bg-slate-800/60">
                                     {table.getHeaderGroups().map((headerGroup) => (
-                                        <TableRow key={headerGroup.id}>
+                                        <TableRow key={headerGroup.id} className="border-b border-slate-200/80 dark:border-slate-800">
                                             {headerGroup.headers.map((header) => (
-                                                <TableHead key={header.id} className={cn("py-4 font-semibold", getResponsiveHideClass(header.column.id))}>
+                                                <TableHead
+                                                    key={header.id}
+                                                    className={cn(
+                                                        "h-9 py-2 px-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400",
+                                                        getResponsiveHideClass(header.column.id)
+                                                    )}
+                                                >
                                                     {header.isPlaceholder
                                                         ? null
                                                         : flexRender(
@@ -1993,14 +1801,20 @@ export function SalesOrderTable({
                                                     data-row-id={row.original?.id}
                                                     data-state={row.getIsSelected() && "selected"}
                                                     className={cn(
-                                                        "cursor-pointer hover:bg-muted/30 transition-colors",
-                                                        highlightId === row.original?.id ? "bg-yellow-200 dark:bg-yellow-900" : ""
+                                                        "cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors border-b border-slate-100 dark:border-slate-800/70",
+                                                        row.getIsExpanded() && "bg-blue-50/30 dark:bg-slate-800/50",
+                                                        highlightId === row.original?.id ? "bg-yellow-100/80 dark:bg-yellow-900/40" : ""
                                                     )}
                                                     onClick={() => row.toggleExpanded(!row.getIsExpanded())}
                                                 >
-
                                                     {row.getVisibleCells().map((cell) => (
-                                                        <TableCell key={cell.id} className={cn("py-4", getResponsiveHideClass(cell.column.id))}>
+                                                        <TableCell
+                                                            key={cell.id}
+                                                            className={cn(
+                                                                "py-2.5 px-2.5 align-middle",
+                                                                getResponsiveHideClass(cell.column.id)
+                                                            )}
+                                                        >
                                                             {flexRender(
                                                                 cell.column.columnDef.cell,
                                                                 cell.getContext()
@@ -2013,7 +1827,7 @@ export function SalesOrderTable({
                                                     <TableRow key={`${row.id}-expanded`}>
                                                         <TableCell
                                                             colSpan={table.getVisibleLeafColumns().length}
-                                                            className="p-0 border-b-2 border-primary/20"
+                                                            className="p-0 border-b-2 border-blue-500/20"
                                                         >
                                                             <SalesOrderDetail
                                                                 order={row.original}
@@ -2028,12 +1842,12 @@ export function SalesOrderTable({
                                         <TableRow>
                                             <TableCell
                                                 colSpan={table.getVisibleLeafColumns().length}
-                                                className="h-24 text-center text-muted-foreground p-6"
+                                                className="h-24 text-center text-slate-400 p-6"
                                             >
-                                                <div className="flex flex-col items-center justify-center py-8">
-                                                    <ShoppingCartIcon className="h-12 w-12 text-muted-foreground/50 mb-4" />
-                                                    <p className="text-lg font-medium">
-                                                        No orders found
+                                                <div className="flex flex-col items-center justify-center py-6">
+                                                    <ShoppingCartIcon className="h-9 w-9 text-slate-300 dark:text-slate-600 mb-2" />
+                                                    <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                                                        Tidak ada Sales Order ditemukan
                                                     </p>
                                                 </div>
                                             </TableCell>
@@ -2044,6 +1858,23 @@ export function SalesOrderTable({
                         </div>
                     </>
                 )}
+
+                {/* Single Shared PDF Preview Dialog */}
+                <Dialog
+                    open={pdfActions.pdfDialogOpen}
+                    onOpenChange={pdfActions.setPdfDialogOpen}
+                >
+                    <DialogContent className="max-w-5xl gap-0 overflow-hidden p-0 sm:max-w-5xl">
+                        <DialogHeader className="sr-only">
+                            <DialogTitle>
+                                Preview Sales Order - {pdfActions.selectedOrder?.soNumber || ""}
+                            </DialogTitle>
+                        </DialogHeader>
+                        {pdfActions.selectedOrder && (
+                            <SalesOrderPdfPreview formData={pdfActions.selectedOrder} />
+                        )}
+                    </DialogContent>
+                </Dialog>
             </CardContent>
         </Card>
     );

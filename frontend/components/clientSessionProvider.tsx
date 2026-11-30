@@ -25,6 +25,49 @@ export interface User {
   email?: string;
   name?: string;
   avatar?: string;
+  karyawan?: {
+    id: string;
+    namaLengkap: string;
+    jabatan?: string | null;
+  } | null;
+}
+
+const RESTRICTED_DASHBOARD_USER_IDS = new Set([
+  "5ce9d429-5866-430d-92a8-ea59a8463341", // Ahmad Faisal
+  "ed71ac34-c280-4bb3-9eaa-42bf9f66cccb", // Haris / Aris2 (Admin Inventory)
+  "81f2ab4a-5506-4211-90cf-48151a1dc38e", // ARIS
+]);
+
+const RESTRICTED_DASHBOARD_EMAILS = new Set([
+  "ichals09@gmail.com",
+  "mbrohim123456700@gmail.com",
+  "arisanzaryzuldaputra@gmail.com",
+]);
+
+export function isRestrictedFromAdminDashboard(user?: Partial<User> | null): boolean {
+  if (!user) return false;
+  if (user.id && RESTRICTED_DASHBOARD_USER_IDS.has(user.id)) return true;
+
+  const email = String(user.email || "").toLowerCase().trim();
+  if (email && RESTRICTED_DASHBOARD_EMAILS.has(email)) return true;
+
+  const name = String(user.name || user.username || "").toLowerCase().trim();
+  const kName = String(user.karyawan?.namaLengkap || "").toLowerCase().trim();
+
+  if (
+    name.includes("ahmad faisal") ||
+    kName.includes("ahmad faisal") ||
+    name === "haris" ||
+    kName === "haris" ||
+    kName === "aris" ||
+    kName === "aris2" ||
+    /\bharis\b/i.test(name) ||
+    /\bharis\b/i.test(kName)
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 interface SessionContextType {
@@ -100,6 +143,7 @@ export default function ClientSessionProvider({
             email: userData.email,
             name: userData.name || userData.username,
             avatar: userData.avatar,
+            karyawan: userData.karyawan ?? null,
           };
         }
 

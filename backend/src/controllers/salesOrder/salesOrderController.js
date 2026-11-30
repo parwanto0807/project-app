@@ -1375,7 +1375,7 @@ export async function getSalesStats(req, res) {
       },
     };
 
-    const [todayAgg, mtdAgg, ytdAgg, lastMonthAgg, yearSummaryAgg] =
+    const [todayAgg, mtdAgg, ytdAgg, lastMonthAgg, yearSummaryAgg, statusGroups] =
       await Promise.all([
         prisma.salesOrder.aggregate({
           _sum: { grandTotal: true },
@@ -1412,6 +1412,10 @@ export async function getSalesStats(req, res) {
             soDate: { gte: startYear, lte: now },
           },
         }),
+        prisma.salesOrder.groupBy({
+          by: ["status"],
+          _count: { _all: true },
+        }),
       ]);
 
     const today = Number(todayAgg._sum.grandTotal) || 0;
@@ -1420,12 +1424,37 @@ export async function getSalesStats(req, res) {
     const lastMonthTotal = Number(lastMonthAgg._sum.grandTotal) || 0;
     const yearSummary = Number(yearSummaryAgg._sum.grandTotal) || 0;
 
+    let pendingOrders = 0;
+    let completedOrInvoiced = 0;
+    let totalValidOrders = 0;
+    const pendingSet = new Set(["DRAFT", "CONFIRMED", "IN_PROGRESS_SPK", "FULFILLED", "BAST", "PARTIALLY_INVOICED"]);
+    const convertedSet = new Set(["INVOICED", "PARTIALLY_PAID", "PAID"]);
+
+    for (const g of statusGroups) {
+      const cnt = Number(g._count?._all || 0);
+      if (g.status !== "CANCELLED") {
+        totalValidOrders += cnt;
+      }
+      if (pendingSet.has(g.status)) {
+        pendingOrders += cnt;
+      }
+      if (convertedSet.has(g.status)) {
+        completedOrInvoiced += cnt;
+      }
+    }
+
+    const conversionRate = totalValidOrders > 0
+      ? Math.round((completedOrInvoiced / totalValidOrders) * 1000) / 10
+      : 0;
+
     res.json({
       today,
       mtd,
       ytd,
       lastMonth: lastMonthTotal,
       yearSummary,
+      pendingOrders,
+      conversionRate,
     });
   } catch (err) {
     console.error("[getSalesStats] error:", err);
@@ -1475,8 +1504,8 @@ export async function getMonthlySales(req, res) {
     const endDate = new Date(now);
     endDate.setHours(23, 59, 59, 999);
 
-    // Siapkan WHERE clause dan parameter
-    let whereClause = `"createdAt" BETWEEN $1 AND $2 AND "status" <> 'CANCELLED'`;
+    // Siapkan WHERE clause dan parameter (gunakan soDate dan exclude CANCELLED & DRAFT)
+    let whereClause = `"soDate" BETWEEN $1 AND $2 AND "status" NOT IN ('CANCELLED', 'DRAFT')`;
     const params = [startDate, endDate];
 
     if (customerId) {
@@ -1488,9 +1517,10 @@ export async function getMonthlySales(req, res) {
     const sales = await prisma.$queryRawUnsafe(
       `
       SELECT 
-        EXTRACT(YEAR FROM "createdAt")::integer as year,
-        EXTRACT(MONTH FROM "createdAt")::integer as month,
-        COALESCE(SUM("grandTotal"), 0)::float as total
+        EXTRACT(YEAR FROM "soDate")::integer as year,
+        EXTRACT(MONTH FROM "soDate")::integer as month,
+        COALESCE(SUM("grandTotal"), 0)::float as total,
+        COUNT(*)::integer as "orderCount"
       FROM "SalesOrder"
       WHERE ${whereClause}
       GROUP BY year, month
@@ -1501,9 +1531,11 @@ export async function getMonthlySales(req, res) {
 
     // Simpan hasil query ke Map biar gampang lookup
     const monthlyMap = new Map();
+    const countMap = new Map();
     sales.forEach((s) => {
       const key = `${s.year}-${s.month}`;
       monthlyMap.set(key, parseFloat(s.total) || 0);
+      countMap.set(key, parseInt(s.orderCount, 10) || 0);
     });
 
     // Generate data lengkap per bulan (isi 0 kalau nggak ada)
@@ -1520,6 +1552,7 @@ export async function getMonthlySales(req, res) {
         year,
         month,
         total: monthlyMap.get(key) || 0,
+        orderCount: countMap.get(key) || 0,
       });
     }
 
@@ -1527,6 +1560,773 @@ export async function getMonthlySales(req, res) {
   } catch (error) {
     console.error("Error getMonthlySales:", error);
     res.status(500).json({ success: false, message: "Internal server error" });
+  }
+}
+
+// Daftar user / karyawan yang dibatasi dari akses Executive Dashboard (/admin-area)
+const RESTRICTED_DASHBOARD_USER_IDS = new Set([
+  "5ce9d429-5866-430d-92a8-ea59a8463341", // Ahmad Faisal
+  "ed71ac34-c280-4bb3-9eaa-42bf9f66cccb", // Haris / Aris2 (Admin Inventory)
+  "81f2ab4a-5506-4211-90cf-48151a1dc38e", // ARIS
+]);
+
+const RESTRICTED_DASHBOARD_EMAILS = new Set([
+  "ichals09@gmail.com",
+  "mbrohim123456700@gmail.com",
+  "arisanzaryzuldaputra@gmail.com",
+]);
+
+async function isUserRestrictedFromDashboard(req) {
+  const userId = req.user?.id;
+  const userEmail = String(req.user?.email || "").toLowerCase().trim();
+  if (userId && RESTRICTED_DASHBOARD_USER_IDS.has(userId)) return true;
+  if (userEmail && RESTRICTED_DASHBOARD_EMAILS.has(userEmail)) return true;
+
+  if (userId) {
+    const dbUser = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        karyawan: { select: { namaLengkap: true } },
+      },
+    });
+    if (dbUser) {
+      const email = String(dbUser.email || "").toLowerCase().trim();
+      const name = String(dbUser.name || "").toLowerCase().trim();
+      const kName = String(dbUser.karyawan?.namaLengkap || "").toLowerCase().trim();
+      if (RESTRICTED_DASHBOARD_EMAILS.has(email)) return true;
+      if (
+        name.includes("ahmad faisal") ||
+        kName.includes("ahmad faisal") ||
+        name === "haris" ||
+        kName === "haris" ||
+        kName === "aris" ||
+        kName === "aris2" ||
+        /\bharis\b/i.test(name) ||
+        /\bharis\b/i.test(kName)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export async function getDashboardAnalytics(req, res) {
+  try {
+    if (await isUserRestrictedFromDashboard(req)) {
+      return res.status(403).json({
+        success: false,
+        message: "Akses Dashboard Analitik dibatasi untuk akun Anda.",
+      });
+    }
+    const now = new Date();
+    const startMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+    const startYear = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+
+    // 1. Cari periode StockBalance terbaru
+    const latestPeriodRow = await prisma.stockBalance.findFirst({
+      orderBy: { period: "desc" },
+      select: { period: true },
+    });
+    const latestPeriod = latestPeriodRow?.period || null;
+
+    // 2. Jalankan semua agregasi secara paralel
+    const [
+      soByStatus,
+      topCustomersGroup,
+      spkTotal,
+      spkOpenCount,
+      spkClosedCount,
+      openSpks,
+      bapByStatus,
+      warehouses,
+      sbByWarehouse,
+      topValueStock,
+      lowStockItems,
+      lowStockCount,
+      outOfStockCount,
+      poByStatus,
+      grCount,
+      grThisMonthCount,
+      mrByStatus,
+      recentPOs,
+      recentMRs,
+      coaAggAll,
+      coaAggMtd,
+      coas,
+      invoiceByStatus,
+      overdueInvoicesAgg,
+      topUnpaidInvoices,
+      supplierInvoiceByStatus,
+      prByStatus,
+      umByStatus,
+      opExpByStatus,
+      opExpMtdAgg,
+    ] = await Promise.all([
+      prisma.salesOrder.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+        _sum: { grandTotal: true },
+      }),
+      prisma.salesOrder.groupBy({
+        by: ["customerId"],
+        where: { status: { notIn: ["DRAFT", "CANCELLED"] } },
+        _sum: { grandTotal: true },
+        _count: { _all: true },
+        orderBy: { _sum: { grandTotal: "desc" } },
+        take: 6,
+      }),
+      prisma.sPK.count(),
+      prisma.sPK.count({ where: { spkStatusClose: false } }),
+      prisma.sPK.count({ where: { spkStatusClose: true } }),
+      prisma.sPK.findMany({
+        where: { spkStatusClose: false },
+        orderBy: { updatedAt: "desc" },
+        take: 35,
+        select: {
+          id: true,
+          spkNumber: true,
+          spkDate: true,
+          progress: true,
+          progressComment: true,
+          updatedAt: true,
+          spkStatusClose: true,
+          team: { select: { namaTeam: true } },
+          salesOrder: {
+            select: {
+              soNumber: true,
+              grandTotal: true,
+              status: true,
+              customer: { select: { name: true, branch: true } },
+              project: { select: { name: true } },
+            },
+          },
+        },
+      }),
+      prisma.bAP.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+      }),
+      prisma.warehouse.findMany({
+        where: { isActive: true },
+        select: { id: true, code: true, name: true, isMain: true, isWip: true },
+      }),
+      latestPeriod
+        ? prisma.stockBalance.groupBy({
+            by: ["warehouseId"],
+            where: { period: latestPeriod },
+            _sum: {
+              inventoryValue: true,
+              stockAkhir: true,
+              availableStock: true,
+              bookedStock: true,
+            },
+            _count: { productId: true },
+          })
+        : Promise.resolve([]),
+      latestPeriod
+        ? prisma.stockBalance.findMany({
+            where: { period: latestPeriod, inventoryValue: { gt: 0 } },
+            orderBy: { inventoryValue: "desc" },
+            take: 8,
+            select: {
+              id: true,
+              stockAkhir: true,
+              availableStock: true,
+              bookedStock: true,
+              inventoryValue: true,
+              product: {
+                select: { id: true, code: true, name: true, storageUnit: true, usageUnit: true },
+              },
+              warehouse: { select: { id: true, code: true, name: true } },
+            },
+          })
+        : Promise.resolve([]),
+      latestPeriod
+        ? prisma.stockBalance.findMany({
+            where: {
+              period: latestPeriod,
+              availableStock: { lte: 5 },
+              stockAkhir: { gt: 0 },
+            },
+            orderBy: { availableStock: "asc" },
+            take: 8,
+            select: {
+              id: true,
+              stockAkhir: true,
+              availableStock: true,
+              bookedStock: true,
+              inventoryValue: true,
+              product: {
+                select: { id: true, code: true, name: true, storageUnit: true, usageUnit: true },
+              },
+              warehouse: { select: { id: true, code: true, name: true } },
+            },
+          })
+        : Promise.resolve([]),
+      latestPeriod
+        ? prisma.stockBalance.count({
+            where: { period: latestPeriod, availableStock: { gt: 0, lte: 5 } },
+          })
+        : Promise.resolve(0),
+      latestPeriod
+        ? prisma.stockBalance.count({
+            where: { period: latestPeriod, availableStock: { lte: 0 } },
+          })
+        : Promise.resolve(0),
+      prisma.purchaseOrder.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+        _sum: { totalAmount: true },
+      }),
+      prisma.goodsReceipt.count(),
+      prisma.goodsReceipt.count({
+        where: { createdAt: { gte: startMonth, lte: now } },
+      }),
+      prisma.materialRequisition.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+      }),
+      prisma.purchaseOrder.findMany({
+        take: 5,
+        orderBy: { orderDate: "desc" },
+        select: {
+          id: true,
+          poNumber: true,
+          orderDate: true,
+          status: true,
+          totalAmount: true,
+          supplier: { select: { name: true } },
+          warehouse: { select: { name: true } },
+        },
+      }),
+      prisma.materialRequisition.findMany({
+        take: 5,
+        orderBy: { issuedDate: "desc" },
+        select: {
+          id: true,
+          mrNumber: true,
+          issuedDate: true,
+          status: true,
+          notes: true,
+          Warehouse: { select: { name: true } },
+        },
+      }),
+      prisma.ledgerLine.groupBy({
+        by: ["coaId"],
+        where: { ledger: { status: "POSTED" } },
+        _sum: { debitAmount: true, creditAmount: true },
+      }),
+      prisma.ledgerLine.groupBy({
+        by: ["coaId"],
+        where: {
+          ledger: {
+            status: "POSTED",
+            transactionDate: { gte: startMonth, lte: now },
+          },
+        },
+        _sum: { debitAmount: true, creditAmount: true },
+      }),
+      prisma.chartOfAccounts.findMany({
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          type: true,
+          normalBalance: true,
+        },
+      }),
+      prisma.invoice.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+        _sum: { grandTotal: true, paidTotal: true, balanceDue: true },
+      }),
+      prisma.invoice.aggregate({
+        where: {
+          status: { in: ["UNPAID", "PARTIALLY_PAID", "OVERDUE"] },
+          dueDate: { lt: now },
+        },
+        _count: { _all: true },
+        _sum: { balanceDue: true },
+      }),
+      prisma.invoice.findMany({
+        where: { status: { in: ["UNPAID", "PARTIALLY_PAID", "OVERDUE"] } },
+        orderBy: { balanceDue: "desc" },
+        take: 6,
+        select: {
+          id: true,
+          invoiceNumber: true,
+          invoiceDate: true,
+          dueDate: true,
+          grandTotal: true,
+          balanceDue: true,
+          status: true,
+          salesOrder: {
+            select: {
+              soNumber: true,
+              customer: { select: { name: true, branch: true } },
+            },
+          },
+        },
+      }),
+      prisma.supplierInvoice.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+        _sum: { totalAmount: true, amountPaid: true },
+      }),
+      prisma.purchaseRequest.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+      }),
+      prisma.uangMuka.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+        _sum: { jumlah: true },
+      }),
+      prisma.operationalExpense.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      prisma.operationalExpense.aggregate({
+        where: {
+          status: "APPROVED",
+          date: { gte: startMonth, lte: now },
+        },
+        _sum: { amount: true },
+      }),
+    ]);
+
+    // Lookup Top Customers names
+    const customerIds = topCustomersGroup.map((c) => c.customerId);
+    const customersInfo = customerIds.length
+      ? await prisma.customer.findMany({
+          where: { id: { in: customerIds } },
+          select: { id: true, name: true, branch: true },
+        })
+      : [];
+    const customerMap = new Map(customersInfo.map((c) => [c.id, c]));
+
+    const topCustomers = topCustomersGroup.map((c) => {
+      const info = customerMap.get(c.customerId);
+      return {
+        customerId: c.customerId,
+        name: info ? `${info.name}${info.branch ? ` (${info.branch})` : ""}` : "Unknown",
+        orderCount: Number(c._count?._all || 0),
+        totalValue: Number(c._sum?.grandTotal || 0),
+      };
+    });
+
+    // ── A. ANALISA PRODUKSI & TRANSAKSI ──
+    const soBreakdown = soByStatus.map((s) => ({
+      status: s.status,
+      count: Number(s._count?._all || 0),
+      totalValue: Number(s._sum?.grandTotal || 0),
+    }));
+
+    let notStarted = 0;
+    let earlyStage = 0;
+    let lateStage = 0;
+    let completedPendingClose = 0;
+    let sumProgress = 0;
+
+    for (const spk of openSpks) {
+      const p = Number(spk.progress || 0);
+      sumProgress += p;
+      if (p <= 0) notStarted++;
+      else if (p < 50) earlyStage++;
+      else if (p < 100) lateStage++;
+      else completedPendingClose++;
+    }
+
+    const avgActiveProgress =
+      openSpks.length > 0 ? Math.round(sumProgress / openSpks.length) : 0;
+
+    const totalBap = bapByStatus.reduce((acc, b) => acc + Number(b._count?._all || 0), 0);
+
+    const production = {
+      soBreakdown,
+      topCustomers,
+      spkSummary: {
+        total: spkTotal,
+        open: spkOpenCount,
+        closed: spkClosedCount,
+        completionRate:
+          spkTotal > 0 ? Math.round((spkClosedCount / spkTotal) * 1000) / 10 : 0,
+        avgActiveProgress,
+        progressDistribution: {
+          notStarted,
+          earlyStage,
+          lateStage,
+          completedPendingClose,
+        },
+        activeSpkList: openSpks.slice(0, 10).map((s) => ({
+          id: s.id,
+          spkNumber: s.spkNumber,
+          spkDate: s.spkDate,
+          progress: Number(s.progress || 0),
+          progressComment: s.progressComment,
+          updatedAt: s.updatedAt,
+          teamName: s.team?.namaTeam || "-",
+          soNumber: s.salesOrder?.soNumber || "-",
+          soValue: Number(s.salesOrder?.grandTotal || 0),
+          customerName: s.salesOrder?.customer?.name || "-",
+          customerBranch: s.salesOrder?.customer?.branch || null,
+          projectName: s.salesOrder?.project?.name || "-",
+        })),
+      },
+      bapSummary: {
+        total: totalBap,
+        breakdown: bapByStatus.map((b) => ({
+          status: b.status,
+          count: Number(b._count?._all || 0),
+        })),
+      },
+    };
+
+    // ── B. ANALISA INVENTORY & PURCHASING ──
+    const whMap = new Map(warehouses.map((w) => [w.id, w]));
+    let totalInventoryValue = 0;
+    let totalSkuWithStock = 0;
+    let totalBookedStock = 0;
+
+    const warehouseBreakdown = sbByWarehouse.map((row) => {
+      const wh = whMap.get(row.warehouseId);
+      const val = Number(row._sum?.inventoryValue || 0);
+      const stockAkhir = Number(row._sum?.stockAkhir || 0);
+      const available = Number(row._sum?.availableStock || 0);
+      const booked = Number(row._sum?.bookedStock || 0);
+      const skuCount = Number(row._count?.productId || 0);
+
+      totalInventoryValue += val;
+      totalSkuWithStock += skuCount;
+      totalBookedStock += booked;
+
+      return {
+        warehouseId: row.warehouseId,
+        code: wh?.code || "-",
+        name: wh?.name || "Gudang",
+        isMain: Boolean(wh?.isMain),
+        isWip: Boolean(wh?.isWip),
+        skuCount,
+        stockAkhir,
+        availableStock: available,
+        bookedStock: booked,
+        inventoryValue: val,
+      };
+    });
+
+    warehouseBreakdown.sort((a, b) => b.inventoryValue - a.inventoryValue);
+
+    let totalPoCount = 0;
+    let totalPoValue = 0;
+    let activePoCount = 0;
+    let activePoValue = 0;
+    let receivedPoCount = 0;
+    let receivedPoValue = 0;
+    let unverifiedPoCount = 0;
+    let unverifiedPoValue = 0;
+
+    for (const po of poByStatus) {
+      const cnt = Number(po._count?._all || 0);
+      const val = Number(po._sum?.totalAmount || 0);
+      if (po.status !== "CANCELLED") {
+        totalPoCount += cnt;
+        totalPoValue += val;
+      }
+      if (["DRAFT", "SENT", "APPROVED", "APPROVED_ACCOUNTING", "PARTIALLY_RECEIVED"].includes(po.status)) {
+        activePoCount += cnt;
+        activePoValue += val;
+      } else if (po.status === "FULLY_RECEIVED") {
+        receivedPoCount += cnt;
+        receivedPoValue += val;
+      } else if (["UNVERIFIED_ACCOUNTING", "REVISION_NEEDED"].includes(po.status)) {
+        unverifiedPoCount += cnt;
+        unverifiedPoValue += val;
+      }
+    }
+
+    let issuedMrCount = 0;
+    let pendingMrCount = 0;
+    for (const mr of mrByStatus) {
+      const cnt = Number(mr._count?._all || 0);
+      if (mr.status === "ISSUED") issuedMrCount += cnt;
+      else if (mr.status === "PENDING") pendingMrCount += cnt;
+    }
+
+    const inventory = {
+      period: latestPeriod,
+      totalInventoryValue,
+      totalSkuWithStock,
+      totalBookedStock,
+      lowStockCount,
+      outOfStockCount,
+      warehouses: warehouseBreakdown.map((w) => ({
+        ...w,
+        sharePercent:
+          totalInventoryValue > 0
+            ? Math.round((w.inventoryValue / totalInventoryValue) * 1000) / 10
+            : 0,
+      })),
+      topValueItems: topValueStock.map((item) => ({
+        id: item.id,
+        productCode: item.product?.code || "-",
+        productName: item.product?.name || "-",
+        unit: item.product?.storageUnit || item.product?.usageUnit || "Unit",
+        warehouseName: item.warehouse?.name || "-",
+        stockAkhir: Number(item.stockAkhir || 0),
+        availableStock: Number(item.availableStock || 0),
+        bookedStock: Number(item.bookedStock || 0),
+        inventoryValue: Number(item.inventoryValue || 0),
+      })),
+      lowStockItems: lowStockItems.map((item) => ({
+        id: item.id,
+        productCode: item.product?.code || "-",
+        productName: item.product?.name || "-",
+        unit: item.product?.storageUnit || item.product?.usageUnit || "Unit",
+        warehouseName: item.warehouse?.name || "-",
+        stockAkhir: Number(item.stockAkhir || 0),
+        availableStock: Number(item.availableStock || 0),
+        bookedStock: Number(item.bookedStock || 0),
+        inventoryValue: Number(item.inventoryValue || 0),
+      })),
+      purchasingSummary: {
+        totalPoCount,
+        totalPoValue,
+        activePoCount,
+        activePoValue,
+        receivedPoCount,
+        receivedPoValue,
+        unverifiedPoCount,
+        unverifiedPoValue,
+        grTotalCount: grCount,
+        grThisMonthCount,
+        mrIssuedCount: issuedMrCount,
+        mrPendingCount: pendingMrCount,
+      },
+      recentPOs: recentPOs.map((p) => ({
+        id: p.id,
+        poNumber: p.poNumber,
+        orderDate: p.orderDate,
+        status: p.status,
+        totalAmount: Number(p.totalAmount || 0),
+        supplierName: p.supplier?.name || "-",
+        warehouseName: p.warehouse?.name || "-",
+      })),
+      recentMRs: recentMRs.map((m) => ({
+        id: m.id,
+        mrNumber: m.mrNumber,
+        issuedDate: m.issuedDate,
+        status: m.status,
+        notes: m.notes || "-",
+        warehouseName: m.Warehouse?.name || "-",
+      })),
+    };
+
+    // ── C. ANALISA KEUANGAN & AKUNTANSI ──
+    const coaMap = new Map(coas.map((c) => [c.id, c]));
+
+    let revenue = 0;
+    let cogs = 0;
+    let expenses = 0;
+    let totalAssets = 0;
+    let totalLiabilities = 0;
+    let totalEquity = 0;
+    const cashAndBankAccounts = [];
+    let totalCashAndBank = 0;
+
+    for (const row of coaAggAll) {
+      const c = coaMap.get(row.coaId);
+      if (!c) continue;
+      const d = Number(row._sum?.debitAmount || 0);
+      const cr = Number(row._sum?.creditAmount || 0);
+      const net = c.normalBalance === "DEBIT" ? d - cr : cr - d;
+
+      if (c.type === "PENDAPATAN") revenue += cr - d;
+      else if (c.type === "HPP") cogs += d - cr;
+      else if (c.type === "BEBAN") expenses += d - cr;
+      else if (c.type === "ASET") totalAssets += net;
+      else if (c.type === "LIABILITAS") totalLiabilities += net;
+      else if (c.type === "EKUITAS") totalEquity += net;
+
+      if (c.code.startsWith("1-100")) {
+        cashAndBankAccounts.push({
+          id: c.id,
+          code: c.code,
+          name: c.name,
+          balance: net,
+        });
+        totalCashAndBank += net;
+      }
+    }
+
+    cashAndBankAccounts.sort((a, b) => b.balance - a.balance);
+
+    let mtdRevenue = 0;
+    let mtdCogs = 0;
+    let mtdExpenses = 0;
+    for (const row of coaAggMtd) {
+      const c = coaMap.get(row.coaId);
+      if (!c) continue;
+      const d = Number(row._sum?.debitAmount || 0);
+      const cr = Number(row._sum?.creditAmount || 0);
+      if (c.type === "PENDAPATAN") mtdRevenue += cr - d;
+      else if (c.type === "HPP") mtdCogs += d - cr;
+      else if (c.type === "BEBAN") mtdExpenses += d - cr;
+    }
+
+    const grossProfit = revenue - cogs;
+    const netProfit = grossProfit - expenses;
+    const grossMargin = revenue > 0 ? Math.round((grossProfit / revenue) * 1000) / 10 : 0;
+    const netMargin = revenue > 0 ? Math.round((netProfit / revenue) * 1000) / 10 : 0;
+    const mtdNetProfit = mtdRevenue - mtdCogs - mtdExpenses;
+
+    // Piutang (Customer Invoices)
+    let totalInvoiced = 0;
+    let totalPaid = 0;
+    let totalReceivable = 0;
+    let unpaidInvoiceCount = 0;
+    let paidInvoiceCount = 0;
+
+    for (const inv of invoiceByStatus) {
+      if (["CANCELLED", "VOIDED", "REJECTED", "DRAFT"].includes(inv.status)) continue;
+      const cnt = Number(inv._count?._all || 0);
+      const gt = Number(inv._sum?.grandTotal || 0);
+      const pt = Number(inv._sum?.paidTotal || 0);
+      const bd = Number(inv._sum?.balanceDue || 0);
+
+      totalInvoiced += gt;
+      totalPaid += pt;
+      totalReceivable += bd;
+
+      if (inv.status === "PAID") paidInvoiceCount += cnt;
+      else unpaidInvoiceCount += cnt;
+    }
+
+    // Hutang Supplier (Supplier Invoices)
+    let totalSupplierInvoiced = 0;
+    let totalSupplierPaid = 0;
+    let totalPayable = 0;
+    let unpaidSupplierCount = 0;
+
+    for (const sinv of supplierInvoiceByStatus) {
+      if (["CANCELLED", "VOIDED", "REJECTED"].includes(sinv.status)) continue;
+      const cnt = Number(sinv._count?._all || 0);
+      const tot = Number(sinv._sum?.totalAmount || 0);
+      const paid = Number(sinv._sum?.amountPaid || 0);
+      const rem = Math.max(0, tot - paid);
+
+      totalSupplierInvoiced += tot;
+      totalSupplierPaid += paid;
+      totalPayable += rem;
+      if (rem > 0) unpaidSupplierCount += cnt;
+    }
+
+    // PR & Uang Muka & Operational Expense
+    let prCompletedCount = 0;
+    let prPendingCount = 0;
+    for (const pr of prByStatus) {
+      const cnt = Number(pr._count?._all || 0);
+      if (pr.status === "COMPLETED") prCompletedCount += cnt;
+      else if (pr.status !== "REJECTED") prPendingCount += cnt;
+    }
+
+    let totalUangMukaDisbursed = 0;
+    let uangMukaCount = 0;
+    for (const um of umByStatus) {
+      totalUangMukaDisbursed += Number(um._sum?.jumlah || 0);
+      uangMukaCount += Number(um._count?._all || 0);
+    }
+
+    let totalOperationalExpense = 0;
+    let operationalExpenseCount = 0;
+    for (const oe of opExpByStatus) {
+      if (oe.status === "APPROVED") {
+        totalOperationalExpense += Number(oe._sum?.amount || 0);
+        operationalExpenseCount += Number(oe._count?._all || 0);
+      }
+    }
+
+    const finance = {
+      cashAndBank: {
+        totalCashAndBank,
+        accounts: cashAndBankAccounts,
+      },
+      incomeStatement: {
+        revenue,
+        cogs,
+        grossProfit,
+        grossMargin,
+        expenses,
+        netProfit,
+        netMargin,
+        mtdRevenue,
+        mtdCogs,
+        mtdExpenses,
+        mtdNetProfit,
+      },
+      balanceSheet: {
+        totalAssets,
+        totalLiabilities,
+        totalEquity: totalEquity + netProfit,
+      },
+      receivables: {
+        totalInvoiced,
+        totalPaid,
+        totalReceivable,
+        unpaidInvoiceCount,
+        paidInvoiceCount,
+        overdueCount: Number(overdueInvoicesAgg._count?._all || 0),
+        overdueAmount: Number(overdueInvoicesAgg._sum?.balanceDue || 0),
+        collectionRate:
+          totalInvoiced > 0 ? Math.round((totalPaid / totalInvoiced) * 1000) / 10 : 0,
+        topUnpaidInvoices: topUnpaidInvoices.map((inv) => ({
+          id: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          invoiceDate: inv.invoiceDate,
+          dueDate: inv.dueDate,
+          grandTotal: Number(inv.grandTotal || 0),
+          balanceDue: Number(inv.balanceDue || 0),
+          status: inv.status,
+          soNumber: inv.salesOrder?.soNumber || "-",
+          customerName: inv.salesOrder?.customer?.name || "-",
+          customerBranch: inv.salesOrder?.customer?.branch || null,
+        })),
+      },
+      payables: {
+        totalSupplierInvoiced,
+        totalSupplierPaid,
+        totalPayable,
+        unpaidSupplierCount,
+      },
+      operationalAndProject: {
+        prCompletedCount,
+        prPendingCount,
+        totalUangMukaDisbursed,
+        uangMukaCount,
+        totalOperationalExpense,
+        operationalExpenseCount,
+        mtdOperationalExpense: Number(opExpMtdAgg._sum?.amount || 0),
+      },
+    };
+
+    res.json({
+      success: true,
+      generatedAt: now.toISOString(),
+      production,
+      inventory,
+      finance,
+    });
+  } catch (error) {
+    console.error("[getDashboardAnalytics] error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Gagal memuat data analitik dashboard",
+      error: error.message,
+    });
   }
 }
 

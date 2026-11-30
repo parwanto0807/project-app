@@ -1673,6 +1673,13 @@ export const getProfile = async (req, res) => {
         mfaEnabled: true,
         lastLoginAt: true,
         createdAt: true,
+        karyawan: {
+          select: {
+            id: true,
+            namaLengkap: true,
+            jabatan: true,
+          },
+        },
       },
     });
 
@@ -1833,6 +1840,13 @@ export const getCurrentUser = async (req, res) => {
         mfaEnabled: true,
         lastLoginAt: true,
         createdAt: true,
+        karyawan: {
+          select: {
+            id: true,
+            namaLengkap: true,
+            jabatan: true,
+          },
+        },
       },
     });
 
@@ -1896,6 +1910,13 @@ export const getUserLoginProfile = async (req, res) => {
         mfaEnabled: true,
         lastLoginAt: true,
         createdAt: true,
+        karyawan: {
+          select: {
+            id: true,
+            namaLengkap: true,
+            jabatan: true,
+          },
+        },
       },
     });
 

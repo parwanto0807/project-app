@@ -61,13 +61,14 @@ const StatusFilterDropdown = ({
         <div className={`relative ${className || ""}`} ref={dropdownRef}>
             <Button
                 variant="outline"
-                className="flex items-center justify-between w-full gap-2 bg-transparent dark:hover:bg-slate-800 hover:bg-slate-100"
+                size="sm"
+                className="flex items-center justify-between w-full gap-1.5 h-8 px-2.5 text-xs font-medium rounded-lg border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 dark:hover:bg-slate-800 hover:bg-slate-50"
                 onClick={() => setIsOpen(!isOpen)}
                 disabled={disabled}
             >
-                <Filter className="h-4 w-4" />
-                {getDisplayText()}
-                <ChevronDown className={`h-4 w-4 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                <Filter className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                <span className="truncate">{getDisplayText()}</span>
+                <ChevronDown className={`h-3.5 w-3.5 text-slate-400 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} />
             </Button>
 
             <AnimatePresence>

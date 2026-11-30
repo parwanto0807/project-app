@@ -154,33 +154,33 @@ const SearchInput = ({
 
     const getInputStyle = () => {
         const baseStyles = `
-            w-full pl-10 pr-12 search-clear-none
+            w-full h-8 pl-8 pr-8 text-xs rounded-lg search-clear-none
             transition-all duration-200
-            text-gray-900 dark:text-gray-100
-            dark:focus:ring-2 dark:focus:ring-gray-500/30
+            text-slate-900 dark:text-slate-100
+            dark:focus:ring-2 dark:focus:ring-blue-500/30
         `;
 
         const variantStyles = {
             glass: `
-                bg-white/80 dark:bg-gray-800/90 
+                bg-white/80 dark:bg-slate-800/90 
                 backdrop-blur-md 
-                border-white/40 dark:border-gray-600/50 
-                focus:bg-white dark:focus:bg-gray-800 
-                focus:border-white/60 dark:focus:border-gray-500 
-                placeholder:text-gray-700 dark:placeholder:text-gray-300
+                border-slate-200 dark:border-slate-700 
+                focus:bg-white dark:focus:bg-slate-800 
+                focus:border-blue-500 dark:focus:border-blue-400 
+                placeholder:text-slate-400 dark:placeholder:text-slate-500
             `,
             filled: `
-                bg-white/95 dark:bg-gray-800/95 
-                border-cyan/30 dark:border-gray-600/40 
-                focus:bg-white dark:focus:bg-gray-800 
-                focus:border-white/50 dark:focus:border-gray-500 
-                placeholder:text-gray-600 dark:placeholder:text-gray-400
+                bg-slate-50/80 dark:bg-slate-800/90 
+                border-slate-200 dark:border-slate-700 
+                focus:bg-white dark:focus:bg-slate-800 
+                focus:border-blue-500 dark:focus:border-blue-400 
+                placeholder:text-slate-400 dark:placeholder:text-slate-500
             `,
             default: `
-                bg-white/90 dark:bg-gray-800/90 
-                border-white/40 dark:border-gray-600/50 
-                focus:bg-white dark:focus:bg-gray-800 
-                placeholder:text-gray-600 dark:placeholder:text-gray-400
+                bg-white dark:bg-slate-800/90 
+                border-slate-200 dark:border-slate-700 
+                focus:bg-white dark:focus:bg-slate-800 
+                placeholder:text-slate-400 dark:placeholder:text-slate-500
             `,
         };
 
@@ -218,7 +218,7 @@ const SearchInput = ({
             <div className="relative">
                 {/* Search Icon */}
                 <Search
-                    className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-600 dark:text-gray-400"
+                    className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500"
                     aria-hidden="true"
                 />
 
@@ -273,37 +273,29 @@ const SearchInput = ({
             </div>
 
             {/* Validation & Hint Messages */}
-            <div className="mt-1 space-y-1">
-                {showMinLengthWarning && (
-                    <p
-                        id="min-length-warning"
-                        className="text-xs text-amber-600 dark:text-amber-400"
-                        role="alert"
-                    >
-                        {finalMessages.minLengthWarning(minLength)}
-                    </p>
-                )}
+            {(showMinLengthWarning || hasError) && (
+                <div className="mt-1 space-y-1">
+                    {showMinLengthWarning && (
+                        <p
+                            id="min-length-warning"
+                            className="text-[11px] text-amber-600 dark:text-amber-400"
+                            role="alert"
+                        >
+                            {finalMessages.minLengthWarning(minLength)}
+                        </p>
+                    )}
 
-                {showEnterHint && (
-                    <p
-                        id="enter-hint"
-                        className="text-sm text-white dark:text-white"
-                        role="status"
-                    >
-                        {finalMessages.pressEnterToSearch}
-                    </p>
-                )}
-
-                {hasError && (
-                    <p
-                        className="text-xs text-red-600 dark:text-red-400"
-                        role="alert"
-                        data-testid={`${testId}-error`}
-                    >
-                        Something went wrong with your search
-                    </p>
-                )}
-            </div>
+                    {hasError && (
+                        <p
+                            className="text-[11px] text-red-600 dark:text-red-400"
+                            role="alert"
+                            data-testid={`${testId}-error`}
+                        >
+                            Something went wrong with your search
+                        </p>
+                    )}
+                </div>
+            )}
         </form>
     );
 };

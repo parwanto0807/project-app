@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { getMenuList } from "@/lib/menu-list";
 import { getMyPermissions } from "@/lib/action/permission/userPermission";
+import { useSession, isRestrictedFromAdminDashboard } from "@/components/clientSessionProvider";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import React, { useState, useEffect } from "react";
@@ -306,6 +307,7 @@ const MenuGroupLabel = ({
 
 export function Menu({ isOpen, role, theme = 'dark' }: MenuProps) {
   const pathname = usePathname();
+  const { user } = useSession();
   const [permissions, setPermissions] = useState<Permission[]>([]);
 
   useEffect(() => {
@@ -313,20 +315,18 @@ export function Menu({ isOpen, role, theme = 'dark' }: MenuProps) {
     async function fetchPermissions() {
       if (role === 'super') return; // Super admin doesn't usually need filtered permissions, but good to have
       const result = await getMyPermissions();
-      if (result.success !== false) { // Ensure success (API usually returns array directly or {data: []})
-        // getMyPermissions returns response.data which is likely the array itself based on controller
-        // Controller: res.json(permissionList) -> Array
-        // But my Action Wrapper: returns response.data
-        // Let's assume it returns array directly, or check controller again
-        // Controller `getMyPermissions` uses `getUserPermissions` helper which returns array.
-        // And `res.json(updatedPermissions)`
+      if (result.success !== false) {
         setPermissions(Array.isArray(result) ? result : (result.data || []));
       }
     }
     fetchPermissions();
   }, [role]);
 
-  const menuList = getMenuList(pathname, role, permissions); // Pass permissions here
+  const rawMenuList = getMenuList(pathname, role, permissions);
+  const hideAdminDashboard = isRestrictedFromAdminDashboard(user);
+  const menuList = hideAdminDashboard
+    ? rawMenuList.filter((group) => group.groupLabel !== "DASHBOARD ADMIN")
+    : rawMenuList;
 
   const [openSubmenuIndex, setOpenSubmenuIndex] = useState<string | null>(null);
 
