@@ -1555,16 +1555,25 @@ export class PurchaseRequestController {
 
             const productId = detail.productId;
             let remainingNeeded = Number(detail.jumlah);
+            let unitToStorageFactor = 1;
             
-            // Convert requested quantity from its unit to storageUnit
+            // Convert requested quantity from its unit to storageUnit (case-insensitive)
             const product = detail.product;
             if (product && detail.satuan) {
-              if (detail.satuan === product.usageUnit && detail.satuan !== product.storageUnit) {
+              const norm = (u) => (u || '').trim().toLowerCase();
+              const reqUnit = norm(detail.satuan);
+              const storageU = norm(product.storageUnit);
+              const usageU = norm(product.usageUnit);
+              const purchaseU = norm(product.purchaseUnit);
+
+              if (reqUnit && reqUnit === usageU && reqUnit !== storageU) {
                 const convUsage = Number(product.conversionToUsage) || 1;
-                remainingNeeded = remainingNeeded / convUsage;
-              } else if (detail.satuan === product.purchaseUnit && detail.satuan !== product.storageUnit) {
+                unitToStorageFactor = 1 / convUsage;
+                remainingNeeded = remainingNeeded * unitToStorageFactor;
+              } else if (reqUnit && reqUnit === purchaseU && reqUnit !== storageU) {
                 const convStorage = Number(product.conversionToStorage) || 1;
-                remainingNeeded = remainingNeeded * convStorage;
+                unitToStorageFactor = convStorage;
+                remainingNeeded = remainingNeeded * unitToStorageFactor;
               }
             }
 
@@ -1764,7 +1773,9 @@ export class PurchaseRequestController {
             // 2c. Update PR Detail with new Price and Allocations
             // Only update if we actually allocated something
             if (totalAllocatedQty > 0) {
-               const newUnitPrice = totalCost / totalAllocatedQty;
+               // Express estimasiHargaSatuan in detail.satuan (not raw storageUnit) so jumlah * estimasiHargaSatuan == estimasiTotalHarga
+               const allocatedInDetailUnit = unitToStorageFactor > 0 ? totalAllocatedQty / unitToStorageFactor : totalAllocatedQty;
+               const newUnitPrice = allocatedInDetailUnit > 0 ? totalCost / allocatedInDetailUnit : 0;
 
                await tx.purchaseRequestDetail.update({
                  where: { id: detailId },

@@ -1,3 +1,5 @@
+"use client";
+
 import React from "react";
 import {
     Search,
@@ -6,8 +8,8 @@ import {
     Filter,
     Monitor,
     Smartphone,
+    CalendarDays,
 } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +19,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import DateRangePicker from "@/components/shared/DateRangePicker";
@@ -43,6 +44,9 @@ interface InventoryFilterBarProps {
     loading: boolean;
 }
 
+const selectTriggerClass =
+    "h-8 w-full text-[11px] font-medium rounded-lg border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-none focus:ring-2 focus:ring-blue-500/20 dark:text-slate-200";
+
 export default function InventoryFilterBar({
     searchTerm,
     setSearchTerm,
@@ -61,31 +65,35 @@ export default function InventoryFilterBar({
     onViewModeChange,
     lastUpdated,
     onRefresh,
-    loading
+    loading,
 }: InventoryFilterBarProps) {
     return (
-        <Card className="border-none shadow-sm bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl sticky top-6 z-50 border border-white/20 dark:border-slate-800 transition-colors">
-            <CardContent className="p-1 md:p-2 flex flex-col xl:flex-row gap-3 xl:gap-6 items-center">
-                <div className="relative w-full xl:max-w-md group">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-3 h-3 md:w-4 md:h-4 text-slate-400 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors" />
+        <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 shadow-2xs">
+            <div className="flex flex-col xl:flex-row xl:items-center gap-2">
+                {/* Search */}
+                <div className="relative w-full xl:max-w-[280px] group">
+                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 group-focus-within:text-blue-600 transition-colors" />
                     <Input
-                        placeholder="Find by product name, SKU, or category..."
-                        className="pl-12 h-10 md:h-12 text-[10px] md:text-sm bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 rounded-2xl focus-visible:ring-indigo-500 dark:focus-visible:ring-indigo-400 shadow-inner dark:text-white"
+                        placeholder="Cari nama barang, SKU, kategori..."
+                        className="h-8 pl-8 pr-2.5 text-[11px] rounded-lg bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 shadow-none focus-visible:ring-2 focus-visible:ring-blue-500/20 dark:text-white"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                     />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 w-full xl:justify-end">
-                    {/* Period Filter or Date Range Picker */}
-                    <div className="hidden xl:block">
+                {/* Filters */}
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full xl:w-auto">
+                    <div className="col-span-1 sm:w-[140px]">
                         {period !== undefined && setPeriod ? (
-                            <Input
-                                type="month"
-                                value={period}
-                                onChange={(e) => setPeriod(e.target.value)}
-                                className="h-10 md:h-12 w-[180px] text-[10px] md:text-sm bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 rounded-2xl focus-visible:ring-indigo-500 dark:focus-visible:ring-indigo-400 shadow-sm dark:text-white"
-                            />
+                            <div className="relative">
+                                <CalendarDays className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                                <Input
+                                    type="month"
+                                    value={period}
+                                    onChange={(e) => setPeriod(e.target.value)}
+                                    className="h-8 pl-8 pr-1 text-[11px] rounded-lg bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 shadow-none focus-visible:ring-2 focus-visible:ring-blue-500/20 dark:text-white"
+                                />
+                            </div>
                         ) : (
                             <DateRangePicker
                                 startDate={startDate}
@@ -97,72 +105,85 @@ export default function InventoryFilterBar({
                             />
                         )}
                     </div>
+
                     <Select value={warehouseFilter} onValueChange={setWarehouseFilter}>
-                        <SelectTrigger className="w-[180px] h-10 md:h-12 text-[10px] md:text-sm rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-sm dark:text-slate-100">
-                            <WarehouseIcon className="w-3 h-3 md:w-4 md:h-4 mr-2 text-slate-400" />
-                            <SelectValue placeholder="Location" />
+                        <SelectTrigger size="sm" className={cn(selectTriggerClass, "col-span-1 sm:w-[150px]")}>
+                            <WarehouseIcon className="h-3.5 w-3.5 mr-1.5 text-slate-400 shrink-0" />
+                            <SelectValue placeholder="Gudang" />
                         </SelectTrigger>
                         <SelectContent className="rounded-xl dark:bg-slate-900 dark:border-slate-800">
-                            <SelectItem value="all">All Warehouses</SelectItem>
-                            {warehouses.map(wh => <SelectItem key={wh.id} value={wh.id}>{wh.name}</SelectItem>)}
+                            <SelectItem value="all">Semua Gudang</SelectItem>
+                            {warehouses.map((wh) => (
+                                <SelectItem key={wh.id} value={wh.id}>
+                                    {wh.name}
+                                </SelectItem>
+                            ))}
                         </SelectContent>
                     </Select>
 
                     <Select value={statusFilter} onValueChange={setStatusFilter}>
-                        <SelectTrigger className="w-[180px] h-10 md:h-12 text-[10px] md:text-sm rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-sm dark:text-slate-100">
-                            <Filter className="w-3 h-3 md:w-4 md:h-4 mr-2 text-slate-400" />
-                            <SelectValue placeholder="Status Filter" />
+                        <SelectTrigger size="sm" className={cn(selectTriggerClass, "col-span-1 sm:w-[140px]")}>
+                            <Filter className="h-3.5 w-3.5 mr-1.5 text-slate-400 shrink-0" />
+                            <SelectValue placeholder="Status" />
                         </SelectTrigger>
                         <SelectContent className="rounded-xl dark:bg-slate-900 dark:border-slate-800">
-                            <SelectItem value="all">All Status</SelectItem>
-                            <SelectItem value="SAFE">Safe Stock</SelectItem>
-                            <SelectItem value="WARNING">Low Stock</SelectItem>
-                            <SelectItem value="CRITICAL">Critical</SelectItem>
-                            <SelectItem value="inactive">Inactive Only</SelectItem>
+                            <SelectItem value="all">Semua Status</SelectItem>
+                            <SelectItem value="SAFE">Stok Aman</SelectItem>
+                            <SelectItem value="WARNING">Stok Menipis</SelectItem>
+                            <SelectItem value="CRITICAL">Stok Kritis</SelectItem>
+                            <SelectItem value="inactive">Nonaktif</SelectItem>
                         </SelectContent>
                     </Select>
 
-                    <Tabs value={statusFilter} onValueChange={setStatusFilter} className="bg-slate-100 dark:bg-slate-800 p-1.5 rounded-2xl hidden md:block">
-                        <TabsList className="bg-transparent h-10 gap-1">
-                            <TabsTrigger value="all" className="rounded-xl px-6 data-[state=active]:bg-white dark:data-[state=active]:bg-slate-700 data-[state=active]:shadow-sm data-[state=active]:text-slate-900 dark:data-[state=active]:text-white font-bold text-xs uppercase tracking-wider">All</TabsTrigger>
-                            <TabsTrigger value="CRITICAL" className="rounded-xl px-6 data-[state=active]:bg-rose-600 data-[state=active]:text-white font-bold text-xs uppercase tracking-wider">Critical</TabsTrigger>
-                            <TabsTrigger value="WARNING" className="rounded-xl px-6 data-[state=active]:bg-amber-600 data-[state=active]:text-white font-bold text-xs uppercase tracking-wider">Low</TabsTrigger>
-                            <TabsTrigger value="inactive" className="rounded-xl px-6 data-[state=active]:bg-slate-600 data-[state=active]:text-white font-bold text-xs uppercase tracking-wider">Inactive</TabsTrigger>
-                        </TabsList>
-                    </Tabs>
-
-                    <div className="hidden lg:flex bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl shadow-inner">
-                        <Button
-                            variant={viewMode === 'desktop' ? 'secondary' : 'ghost'}
-                            size="icon"
+                    {/* View mode */}
+                    <div className="col-span-2 sm:col-span-1 flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-0.5 w-fit">
+                        <button
+                            type="button"
                             onClick={() => onViewModeChange('desktop')}
-                            className={cn("rounded-xl w-12 h-12", viewMode === 'desktop' && "bg-white dark:bg-slate-700 shadow-sm")}
+                            className={cn(
+                                "inline-flex items-center justify-center h-7 w-8 rounded-md transition-colors",
+                                viewMode === 'desktop'
+                                    ? "bg-white dark:bg-slate-900 text-blue-600 shadow-2xs"
+                                    : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                            )}
+                            title="Tampilan tabel"
                         >
-                            <Monitor className="w-5 h-5 text-slate-600 dark:text-slate-300" />
-                        </Button>
-                        <Button
-                            variant={viewMode === 'mobile' ? 'secondary' : 'ghost'}
-                            size="icon"
+                            <Monitor className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                            type="button"
                             onClick={() => onViewModeChange('mobile')}
-                            className={cn("rounded-xl w-12 h-12", viewMode === 'mobile' && "bg-white dark:bg-slate-700 shadow-sm")}
+                            className={cn(
+                                "inline-flex items-center justify-center h-7 w-8 rounded-md transition-colors",
+                                viewMode === 'mobile'
+                                    ? "bg-white dark:bg-slate-900 text-blue-600 shadow-2xs"
+                                    : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                            )}
+                            title="Tampilan kartu"
                         >
-                            <Smartphone className="w-5 h-5 text-slate-600 dark:text-slate-300" />
-                        </Button>
+                            <Smartphone className="h-3.5 w-3.5" />
+                        </button>
                     </div>
-                    <div className="flex items-center gap-3 bg-white dark:bg-slate-900 p-2 rounded-2xl shadow-sm border border-slate-200/50 dark:border-slate-800 transition-all hover:shadow-md">
-                        <div className="px-4 py-0 border-r border-slate-100 dark:border-slate-800 hidden sm:block">
-                            <p className="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-500 tracking-wider">Sync Status</p>
-                            <p className="text-sm font-mono font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                                {format(lastUpdated, "HH:mm:ss")}
-                            </p>
+
+                    {/* Sync + Refresh */}
+                    <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 ml-auto">
+                        <div className="hidden sm:flex items-center gap-1.5 px-2 h-8 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            <span className="tabular-nums">{format(lastUpdated, "HH:mm:ss")}</span>
                         </div>
-                        <Button variant="ghost" size="icon" onClick={onRefresh} className="rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">
-                            <RefreshCw className={cn("w-5 h-5 text-slate-600 dark:text-slate-300", loading && "animate-spin")} />
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={onRefresh}
+                            disabled={loading}
+                            className="h-8 gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold border-slate-200 dark:border-slate-700"
+                        >
+                            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+                            Refresh
                         </Button>
                     </div>
                 </div>
-            </CardContent>
-        </Card>
+            </div>
+        </div>
     );
 }

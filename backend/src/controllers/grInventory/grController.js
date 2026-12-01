@@ -2286,12 +2286,18 @@ export const approveGR = async (req, res) => {
       let totalInventoryValue = 0;
 
       // Process each item with qtyPassed > 0
+      const normUnit = (u) => (u || '').trim().toLowerCase();
       for (const item of existingGR.items) {
         const qtyPassed = parseFloat(item.qtyPassed);
         let conversion = 1;
-        if (item.unit === item.product?.usageUnit && item.product?.usageUnit !== item.product?.storageUnit) {
+        const itemU = normUnit(item.unit);
+        const storageU = normUnit(item.product?.storageUnit);
+        const usageU = normUnit(item.product?.usageUnit);
+        const purchaseU = normUnit(item.product?.purchaseUnit);
+
+        if (itemU && itemU === usageU && usageU !== storageU) {
            conversion = 1 / (parseFloat(item.product?.conversionToUsage) || 1);
-        } else if (item.unit === item.product?.purchaseUnit && item.product?.purchaseUnit !== item.product?.storageUnit) {
+        } else if (itemU && itemU === purchaseU && purchaseU !== storageU) {
            conversion = parseFloat(item.product?.conversionToStorage) || 1;
         }
         const qtyConverted = qtyPassed * conversion;
@@ -2299,7 +2305,7 @@ export const approveGR = async (req, res) => {
         if (qtyPassed > 0) {
           // GUARD: Blokir approve jika unit penerimaan berbeda dengan satuan penyimpanan
           // tapi faktor konversi belum diatur di Master Product (masih fallback 1).
-          if (item.unit !== item.product?.storageUnit && Math.abs(conversion - 1) < 0.000001) {
+          if (itemU && storageU && itemU !== storageU && Math.abs(conversion - 1) < 0.000001) {
             throw new Error(
               `Konversi satuan untuk produk "${item.product?.name || item.productId}" belum diatur. ` +
               `Unit penerimaan "${item.unit}" berbeda dengan satuan penyimpanan "${item.product?.storageUnit}". ` +
