@@ -201,7 +201,7 @@ export default function DirectMRPage() {
                     fetchAllKaryawan(),
                     coaApi.getCOAs({ limit: 1000, status: "ACTIVE" as any, postingType: "POSTING" as any, type: "BEBAN" as any }),
                     fetchAllProducts(),
-                    getInventoryMonitoring({ limit: 1000, period })
+                    getInventoryMonitoring({ limit: 10000, period })
                 ]);
 
                 if (Array.isArray(whRes)) {

@@ -1,4 +1,4 @@
-﻿// import { PrismaClient } from "@prisma/client";
+// import { PrismaClient } from "@prisma/client";
 // const prisma = new PrismaClient();
 
 import { prisma } from "../../config/db.js";
@@ -1580,11 +1580,10 @@ export class PurchaseRequestController {
 
               const warehouseId = reqAlloc.warehouseId;
 
-              // Get Current Stock Balance (Start of Month)
-              const now = new Date();
+              // Get Current Stock Balance (Start of Month), auto-rollover from latest previous period if missing
               const period = getPeriodDate();
               
-              const stockBalance = await tx.stockBalance.findUnique({
+              let stockBalance = await tx.stockBalance.findUnique({
                 where: {
                   productId_warehouseId_period: {
                     productId,
@@ -1593,6 +1592,39 @@ export class PurchaseRequestController {
                   }
                 }
               });
+
+              if (!stockBalance) {
+                const prevBalance = await tx.stockBalance.findFirst({
+                  where: {
+                    productId,
+                    warehouseId,
+                    period: { lt: period }
+                  },
+                  orderBy: { period: 'desc' }
+                });
+                if (prevBalance) {
+                  const baseStockAwal = Number(prevBalance.stockAkhir) || 0;
+                  const baseBooked = Number(prevBalance.bookedStock) || 0;
+                  const baseOnPR = Number(prevBalance.onPR) || 0;
+                  stockBalance = await tx.stockBalance.create({
+                    data: {
+                      productId,
+                      warehouseId,
+                      period,
+                      stockAwal: baseStockAwal,
+                      stockIn: 0,
+                      stockOut: 0,
+                      justIn: 0,
+                      justOut: 0,
+                      stockAkhir: baseStockAwal,
+                      bookedStock: baseBooked,
+                      onPR: baseOnPR,
+                      availableStock: Math.max(0, baseStockAwal - baseBooked),
+                      inventoryValue: baseStockAwal <= 0 ? 0 : (Number(prevBalance.inventoryValue) || 0)
+                    }
+                  });
+                }
+              }
 
               // Calculate available stock (Available - Booked is handled by availableStock field logic? 
               // Schema says: availableStock = stockAkhir - bookedStock. 

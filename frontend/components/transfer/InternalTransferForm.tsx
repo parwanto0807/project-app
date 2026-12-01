@@ -75,7 +75,7 @@ export default function InternalTransferForm() {
                 const [warehouseRes, karyawanRes, productsRes] = await Promise.all([
                     getWarehouses(),
                     fetchAllKaryawan(),
-                    getInventoryMonitoring({ limit: 1000, period })
+                    getInventoryMonitoring({ limit: 10000, period })
                 ]);
 
                 if (warehouseRes.success && warehouseRes.data) {

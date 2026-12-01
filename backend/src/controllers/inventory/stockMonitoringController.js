@@ -2,6 +2,23 @@ import { prisma } from "../../config/db.js";
 import { parse, addMonths } from "date-fns";
 import { getPeriodDate, getJakartaStartOfDay } from "../../utils/dateUtils.js";
 
+/**
+ * Safely parse a "YYYY-MM" period string into UTC midnight of the 1st of that month,
+ * independent of the server's local timezone (UTC vs WIB).
+ */
+const parsePeriodStart = (period) => {
+  if (typeof period === "string" && /^\d{4}-\d{2}$/.test(period.trim())) {
+    const [year, month] = period.trim().split("-").map(Number);
+    if (year >= 2000 && month >= 1 && month <= 12) {
+      return new Date(Date.UTC(year, month - 1, 1));
+    }
+  }
+  const referenceDate = period
+    ? parse(period, "yyyy-MM", new Date())
+    : new Date();
+  return getPeriodDate(referenceDate);
+};
+
 export const stockMonitoringController = {
   getMonitoringData: async (req, res) => {
     try {
@@ -69,15 +86,9 @@ export const stockMonitoringController = {
       }
 
       // --- LOGIKA PER PERIODE ---
-      // Jika user tidak mengirim period, gunakan bulan saat ini
-      const referenceDate = period 
-        ? parse(period, 'yyyy-MM', new Date()) 
-        : new Date();
-
       // PERIODE NORMAL: selalu awal bulan (00:00 UTC) dari bulan Jakarta.
-      // Jangan pakai startOfMonth/endOfMonth lokal karena menghasilkan
-      // timestamp yang berbeda untuk bulan yang sama (legacy duplicates).
-      const periodStart = getPeriodDate(referenceDate);
+      // Parsing YYYY-MM langsung ke Date.UTC agar tidak terpengaruh timezone server.
+      const periodStart = parsePeriodStart(period);
       const periodEnd = new Date(Date.UTC(
         periodStart.getUTCFullYear(),
         periodStart.getUTCMonth() + 1,
@@ -175,7 +186,10 @@ export const stockMonitoringController = {
             },
             warehouse: { select: { name: true } }
           },
-          orderBy: { updatedAt: 'desc' }
+          orderBy: [
+            { updatedAt: 'desc' },
+            { id: 'asc' }
+          ]
         }),
         // 2. Total Count (untuk pagination utama)
         prisma.stockBalance.count({ where: where }),
@@ -311,12 +325,14 @@ export const stockMonitoringController = {
       }
 
       // --- Define Date Range ---
-      const referenceDate = period 
-        ? parse(period, 'yyyy-MM', new Date()) 
-        : new Date();
-      
-      const startDate = getJakartaStartOfDay(getPeriodDate(referenceDate));
-      const endDate = getJakartaStartOfDay(addMonths(getPeriodDate(referenceDate), 1));
+      const periodStart = parsePeriodStart(period);
+      const nextPeriodStart = new Date(Date.UTC(
+        periodStart.getUTCFullYear(),
+        periodStart.getUTCMonth() + 1,
+        1
+      ));
+      const startDate = getJakartaStartOfDay(periodStart);
+      const endDate = getJakartaStartOfDay(nextPeriodStart);
 
       // --- Query StockDetail ---
       // We want all transactions for this product, in this period.
@@ -503,34 +519,41 @@ export const stockMonitoringController = {
         return res.status(400).json({ success: false, message: "ProductId is required" });
       }
 
-      // Query all non-cancelled PRs with warehouse allocations for this product
-      const bookings = await prisma.purchaseRequestDetail.findMany({
+      const whFilter = warehouseId && warehouseId !== 'all' ? { warehouseId } : {};
+
+      // Primary source of truth: Open Material Requisitions (PENDING / APPROVED / READY_TO_PICKUP)
+      const openMRItems = await prisma.materialRequisitionItem.findMany({
         where: {
           productId: productId,
-          purchaseRequest: {
-            status: {
-              notIn: ['DRAFT', 'REJECTED', 'REVISION_NEEDED', 'COMPLETED'] // Include APPROVED, SUBMITTED
-            }
-          },
-          warehouseAllocation: {
-            not: null
+          materialRequisition: {
+            status: { notIn: ['ISSUED', 'CANCELLED'] },
+            ...whFilter
           }
         },
         include: {
-          purchaseRequest: {
+          materialRequisition: {
             select: {
               id: true,
-              nomorPr: true,
+              mrNumber: true,
               status: true,
-              tanggalPr: true,
-              karyawan: {
+              issuedDate: true,
+              createdAt: true,
+              warehouseId: true,
+              Warehouse: { select: { name: true } }
+            }
+          },
+          purchaseRequestDetail: {
+            select: {
+              jumlah: true,
+              jumlahTerpenuhi: true,
+              purchaseRequest: {
                 select: {
-                  namaLengkap: true
-                }
-              },
-              project: {
-                select: {
-                  name: true
+                  id: true,
+                  nomorPr: true,
+                  status: true,
+                  tanggalPr: true,
+                  karyawan: { select: { namaLengkap: true } },
+                  project: { select: { name: true } }
                 }
               }
             }
@@ -541,76 +564,52 @@ export const stockMonitoringController = {
               code: true,
               storageUnit: true,
               purchaseUnit: true,
-              conversionToStorage: true
+              usageUnit: true,
+              conversionToStorage: true,
+              conversionToUsage: true
             }
           }
         }
       });
 
-      // Filter active bookings where jumlah > jumlahDipesan
-      const activeBookings = bookings.filter(detail => {
-        const jumlah = Number(detail.jumlah);
-        const jumlahDipesan = Number(detail.jumlahDipesan || 0);
-        // Only show if not yet fully ordered
-        return jumlahDipesan < jumlah;
-      });
+      const detailedBookings = openMRItems
+        .map(item => {
+          const qtyRequested = Number(item.qtyRequested || 0);
+          const qtyIssued = Number(item.qtyIssued || 0);
+          const remainingQty = Math.max(0, qtyRequested - qtyIssued);
+          if (remainingQty <= 0) return null;
 
-      // Filter and format bookings for specific warehouse (if provided)
-      const detailedBookings = activeBookings
-        .map(detail => {
-          let allocations = [];
-          if (typeof detail.warehouseAllocation === 'string') {
-            try { allocations = JSON.parse(detail.warehouseAllocation); } catch (e) {}
-          } else if (Array.isArray(detail.warehouseAllocation)) {
-            allocations = detail.warehouseAllocation;
+          let conversion = 1;
+          if (item.unit === item.product?.usageUnit && item.product?.usageUnit !== item.product?.storageUnit) {
+            conversion = 1 / (Number(item.product?.conversionToUsage) || 1);
+          } else if (item.unit === item.product?.purchaseUnit && item.product?.purchaseUnit !== item.product?.storageUnit) {
+            conversion = Number(item.product?.conversionToStorage) || 1;
           }
-          
-          if (!allocations || allocations.length === 0) return null;
 
-          const prQty = Number(detail.jumlah || 0);
-          const prOrdered = Number(detail.jumlahDipesan || 0);
-          const prRemaining = prQty - prOrdered;
+          const bookedQtyInStorageUnit = remainingQty * conversion;
+          const pr = item.purchaseRequestDetail?.purchaseRequest;
+          const mr = item.materialRequisition;
 
-          return allocations.map(alloc => {
-            if (warehouseId && warehouseId !== 'all' && alloc.warehouseId !== warehouseId) {
-              return null;
-            }
-
-            // Cap the booked quantity at the remaining unordered PR quantity
-            const bookedQty = Math.min(Number(alloc.allocatedQty || 0), prRemaining);
-            if (bookedQty <= 0) return null;
-
-            // Conversion handling
-            let conversion = 1;
-            const prUnit = detail.unit || detail.product.purchaseUnit;
-            if (prUnit !== detail.product.storageUnit) {
-              conversion = Number(detail.product.conversionToStorage) || 1;
-            }
-            
-            const bookedQtyInStorageUnit = bookedQty * conversion;
-
-            return {
-              prNumber: detail.purchaseRequest.nomorPr,
-              prId: detail.purchaseRequest.id,
-              prDate: detail.purchaseRequest.tanggalPr,
-              requestor: detail.purchaseRequest.karyawan?.namaLengkap || 'Unknown',
-              project: detail.purchaseRequest.project?.name || '-',
-              productName: detail.product.name,
-              productCode: detail.product.code,
-              unit: detail.product.storageUnit,
-              originalUnit: prUnit,
-              originalQtyRemaining: bookedQty,
-              bookedQty: bookedQtyInStorageUnit,
-              warehouseName: alloc.warehouseName || 'Unknown',
-              warehouseId: alloc.warehouseId,
-              status: detail.purchaseRequest.status,
-              totalRequested: prQty,
-              jumlahTerpenuhi: Number(detail.jumlahTerpenuhi || 0)
-            };
-          });
+          return {
+            prNumber: pr ? `${pr.nomorPr} (${mr.mrNumber})` : mr.mrNumber,
+            prId: pr ? pr.id : mr.id,
+            prDate: pr?.tanggalPr || mr.createdAt,
+            requestor: pr?.karyawan?.namaLengkap || 'Gudang / Operasional',
+            project: pr?.project?.name || '-',
+            productName: item.product.name,
+            productCode: item.product.code,
+            unit: item.product.storageUnit,
+            originalUnit: item.unit,
+            originalQtyRemaining: remainingQty,
+            bookedQty: bookedQtyInStorageUnit,
+            warehouseName: mr.Warehouse?.name || 'Unknown',
+            warehouseId: mr.warehouseId,
+            status: `MR ${mr.status}`,
+            totalRequested: qtyRequested,
+            jumlahTerpenuhi: qtyIssued
+          };
         })
-        .flat()
-        .filter(Boolean); // Remove nulls
+        .filter(Boolean);
 
       // Calculate total booked
       const totalBooked = detailedBookings.reduce(
@@ -903,12 +902,8 @@ export const stockMonitoringController = {
     try {
       const { period, limit = 5, warehouseId } = req.query;
       const limitNum = parseInt(limit);
-      
-      const referenceDate = period 
-        ? parse(period, 'yyyy-MM', new Date()) 
-        : new Date();
 
-      const periodStart = getPeriodDate(referenceDate);
+      const periodStart = parsePeriodStart(period);
       const periodEnd = new Date(Date.UTC(
         periodStart.getUTCFullYear(),
         periodStart.getUTCMonth() + 1,
@@ -981,12 +976,8 @@ export const stockMonitoringController = {
     try {
       const { period, limit = 5, warehouseId } = req.query;
       const limitNum = parseInt(limit);
-      
-      const referenceDate = period 
-        ? parse(period, 'yyyy-MM', new Date()) 
-        : new Date();
 
-      const periodStart = getPeriodDate(referenceDate);
+      const periodStart = parsePeriodStart(period);
       const periodEnd = new Date(Date.UTC(
         periodStart.getUTCFullYear(),
         periodStart.getUTCMonth() + 1,

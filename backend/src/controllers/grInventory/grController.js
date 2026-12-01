@@ -2409,17 +2409,18 @@ export const approveGR = async (req, res) => {
             }
           });
 
-          // Update or create StockBalance
-          const previousPeriod = getPeriodDate();
-          previousPeriod.setMonth(previousPeriod.getMonth() - 1);
-
-          const previousBalance = await tx.stockBalance.findFirst({
-            where: {
-              productId: item.productId,
-              warehouseId: existingGR.warehouseId,
-              period: previousPeriod
-            }
-          });
+          // Update or create StockBalance (lookup latest previous period safely via lt + desc)
+          const currentPeriodDate = getPeriodDate();
+          const previousBalance = !existingBalance
+            ? await tx.stockBalance.findFirst({
+                where: {
+                  productId: item.productId,
+                  warehouseId: existingGR.warehouseId,
+                  period: { lt: currentPeriodDate }
+                },
+                orderBy: { period: 'desc' }
+              })
+            : null;
 
           if (existingBalance) {
             const currentStockAkhir = parseFloat(existingBalance.stockAkhir) || 0;

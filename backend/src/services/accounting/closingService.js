@@ -567,16 +567,95 @@ class ClosingService {
                     }
                 });
 
-                // B. Rollover semua stok aktif bulan ini
-                const currentStockBalances = await tx.stockBalance.findMany({
-                    where: { period: periodStart }
-                });
+                // B. Rollover semua stok aktif bulan ini + rekonsiliasi bookedStock & onPR dari dokumen aktif
+                const [currentStockBalances, existingNextSBs, openMRItems, openTFItems, openPOLines] = await Promise.all([
+                    tx.stockBalance.findMany({
+                        where: { period: periodStart }
+                    }),
+                    tx.stockBalance.findMany({
+                        where: { period: nextPeriodStart }
+                    }),
+                    tx.materialRequisitionItem.findMany({
+                        where: {
+                            materialRequisition: {
+                                status: { notIn: ['ISSUED', 'CANCELLED'] }
+                            }
+                        },
+                        include: {
+                            materialRequisition: { select: { warehouseId: true } },
+                            product: { select: { storageUnit: true, usageUnit: true, purchaseUnit: true, conversionToStorage: true, conversionToUsage: true } }
+                        }
+                    }),
+                    tx.stockTransferItem.findMany({
+                        where: {
+                            transfer: {
+                                status: { in: ['PENDING', 'IN_TRANSIT'] }
+                            }
+                        },
+                        include: {
+                            transfer: { select: { fromWarehouseId: true } },
+                            product: { select: { storageUnit: true, usageUnit: true, purchaseUnit: true, conversionToStorage: true, conversionToUsage: true } }
+                        }
+                    }),
+                    tx.purchaseOrderLine.findMany({
+                        where: {
+                            notGr: { not: true },
+                            purchaseOrder: {
+                                status: { in: ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'] }
+                            }
+                        },
+                        include: {
+                            purchaseOrder: { select: { warehouseId: true } },
+                            product: { select: { storageUnit: true, purchaseUnit: true, conversionToStorage: true } }
+                        }
+                    })
+                ]);
+
+                // Hitung real bookedStock dari MR & Transfer yang benar-benar masih aktif
+                const activeBookedMap = new Map();
+                for (const item of openMRItems) {
+                    const whId = item.materialRequisition?.warehouseId;
+                    if (!whId || !item.productId) continue;
+                    const remaining = Math.max(0, Number(item.qtyRequested || 0) - Number(item.qtyIssued || 0));
+                    if (remaining <= 0) continue;
+                    let conv = 1;
+                    if (item.unit === item.product?.usageUnit && item.product?.usageUnit !== item.product?.storageUnit) {
+                        conv = 1 / (Number(item.product?.conversionToUsage) || 1);
+                    } else if (item.unit === item.product?.purchaseUnit && item.product?.purchaseUnit !== item.product?.storageUnit) {
+                        conv = Number(item.product?.conversionToStorage) || 1;
+                    }
+                    const key = `${item.productId}_${whId}`;
+                    activeBookedMap.set(key, (activeBookedMap.get(key) || 0) + remaining * conv);
+                }
+                for (const item of openTFItems) {
+                    const whId = item.transfer?.fromWarehouseId;
+                    if (!whId || !item.productId) continue;
+                    const qty = Number(item.quantity || 0);
+                    if (qty <= 0) continue;
+                    let conv = 1;
+                    if (item.unit === item.product?.usageUnit && item.product?.usageUnit !== item.product?.storageUnit) {
+                        conv = 1 / (Number(item.product?.conversionToUsage) || 1);
+                    } else if (item.unit === item.product?.purchaseUnit && item.product?.purchaseUnit !== item.product?.storageUnit) {
+                        conv = Number(item.product?.conversionToStorage) || 1;
+                    }
+                    const key = `${item.productId}_${whId}`;
+                    activeBookedMap.set(key, (activeBookedMap.get(key) || 0) + qty * conv);
+                }
+
+                // Hitung real onPR (On PO) dari PO aktif yang belum diterima penuh
+                const activeOnPOMap = new Map();
+                for (const line of openPOLines) {
+                    const whId = line.purchaseOrder?.warehouseId;
+                    if (!whId || !line.productId) continue;
+                    const remaining = Math.max(0, Number(line.quantity || 0) - Number(line.receivedQuantity || 0));
+                    if (remaining <= 0) continue;
+                    const conv = Number(line.product?.conversionToStorage) || 1;
+                    const key = `${line.productId}_${whId}`;
+                    activeOnPOMap.set(key, (activeOnPOMap.get(key) || 0) + remaining * conv);
+                }
 
                 ;(() => {})(`[CLOSING] Found ${currentStockBalances.length} stock records to rollover from ${period.periodName}`);
 
-                const existingNextSBs = await tx.stockBalance.findMany({
-                    where: { period: nextPeriodStart }
-                });
                 const nextSBMap = new Map();
                 for (const nsb of existingNextSBs) {
                     nextSBMap.set(`${nsb.productId}_${nsb.warehouseId}`, nsb);
@@ -592,27 +671,45 @@ class ClosingService {
                         sb.stockAkhir = validation.expected;
                     }
 
-                    const nextSB = nextSBMap.get(`${sb.productId}_${sb.warehouseId}`);
+                    const key = `${sb.productId}_${sb.warehouseId}`;
+                    const nextSB = nextSBMap.get(key);
 
                     const nStockAwal = Number(sb.stockAkhir);
-                    const nOnPR = Number(sb.onPR);
-                    const nBooked = Number(sb.bookedStock);
-                    const nValue = Number(sb.inventoryValue);
+                    // Gunakan nilai bookedStock & onPR yang direkonsiliasi dari dokumen aktif agar tidak membawa saldo hantu
+                    const nBooked = Number((activeBookedMap.get(key) || 0).toFixed(4));
+                    const nOnPR = Number((activeOnPOMap.get(key) || 0).toFixed(4));
+                    // Bersihkan orphan inventoryValue jika stok akhir <= 0
+                    const nValue = nStockAwal <= 0 ? 0 : Math.max(0, Number(sb.inventoryValue) || 0);
 
                     if (nextSB) {
                         const nextStockIn = Number(nextSB.stockIn);
                         const nextStockOut = Number(nextSB.stockOut);
                         const nextJustIn = Number(nextSB.justIn);
                         const nextJustOut = Number(nextSB.justOut);
+                        const hasNextMutations =
+                            nextStockIn !== 0 || nextStockOut !== 0 || nextJustIn !== 0 || nextJustOut !== 0;
                         const newStockAkhir = nStockAwal + nextStockIn - nextStockOut + nextJustIn - nextJustOut;
                         const newAvailableStock = Math.max(0, newStockAkhir - nBooked);
+
+                        // Jangan menimpa inventoryValue periode baru jika sudah ada mutasi di periode baru
+                        let newInventoryValue = nValue;
+                        if (newStockAkhir <= 0) {
+                            newInventoryValue = 0;
+                        } else if (hasNextMutations) {
+                            const prevNextOpening = Number(nextSB.stockAwal) || 0;
+                            const existingNextVal = Number(nextSB.inventoryValue) || 0;
+                            // Jika sebelumnya nextSB dibuat tanpa rollover (stockAwal = 0), tambahkan nilai awal dari periode lalu
+                            newInventoryValue = prevNextOpening === 0 && nStockAwal > 0
+                                ? existingNextVal + nValue
+                                : Math.max(0, existingNextVal);
+                        }
 
                         sbsToUpdate.push({
                             id: nextSB.id,
                             stockAwal: nStockAwal,
                             onPR: nOnPR,
                             bookedStock: nBooked,
-                            inventoryValue: nValue,
+                            inventoryValue: newInventoryValue,
                             stockAkhir: newStockAkhir,
                             availableStock: newAvailableStock
                         });

@@ -1161,22 +1161,37 @@ export const updatePOStatus = async (req, res) => {
             });
             ;(() => {})(`  ✅ Applied onPR for ${line.productId}: +${qtyToAdd} (${line.quantity} x ${conversion})`);
           } else {
-            // Create StockBalance if not exists for current period
+            // Rollover from latest previous period if exists so opening stock is never wiped to 0
+            const prevBalance = await tx.stockBalance.findFirst({
+              where: {
+                productId: line.productId,
+                warehouseId: updatedPO.warehouseId,
+                period: { lt: currentPeriod }
+              },
+              orderBy: { period: 'desc' }
+            });
+
+            const baseStockAwal = prevBalance ? Number(prevBalance.stockAkhir) || 0 : 0;
+            const baseBooked = prevBalance ? Number(prevBalance.bookedStock) || 0 : 0;
+            const baseOnPR = prevBalance ? Number(prevBalance.onPR) || 0 : 0;
+            const baseValue = baseStockAwal <= 0 ? 0 : (prevBalance ? Number(prevBalance.inventoryValue) || 0 : 0);
+
             await tx.stockBalance.create({
               data: {
                 productId: line.productId,
                 warehouseId: updatedPO.warehouseId,
-                period: getPeriodDate(),
-                onPR: qtyToAdd, // Apply converted quantity
-                stockAwal: 0,
+                period: currentPeriod,
+                onPR: baseOnPR + qtyToAdd,
+                stockAwal: baseStockAwal,
                 stockIn: 0,
                 stockOut: 0,
-                stockAkhir: 0,
-                bookedStock: 0,
-                availableStock: 0
+                stockAkhir: baseStockAwal,
+                bookedStock: baseBooked,
+                availableStock: Math.max(0, baseStockAwal - baseBooked),
+                inventoryValue: baseValue
               }
             });
-            ;(() => {})(`  ✅ Created StockBalance for ${line.productId}: onPR=${qtyToAdd}`);
+            ;(() => {})(`  ✅ Created StockBalance (rollover) for ${line.productId}: onPR=${baseOnPR + qtyToAdd}`);
           }
         }
       }

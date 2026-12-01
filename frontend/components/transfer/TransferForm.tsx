@@ -163,7 +163,7 @@ export function TransferForm({ initialData, onSuccess, onCancel }: TransferFormP
                 const [warehouseRes, karyawanRes, productsRes] = await Promise.all([
                     getWarehouses(),
                     fetchAllKaryawan(),
-                    getInventoryMonitoring({ limit: 1000, period })
+                    getInventoryMonitoring({ limit: 10000, period })
                 ]);
 
                 ;((...args: any[]) => {})('📦 Warehouse response:', warehouseRes);

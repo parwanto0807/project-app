@@ -78,7 +78,7 @@ export default function AssemblyCreateForm() {
                 const [warehouseRes, karyawanRes, productsRes, allProductsRes] = await Promise.all([
                     getWarehouses(),
                     fetchAllKaryawan(),
-                    getInventoryMonitoring({ limit: 1000, period }),
+                    getInventoryMonitoring({ limit: 10000, period }),
                     fetchAllProducts({ isActive: true }),
                 ]);
 
