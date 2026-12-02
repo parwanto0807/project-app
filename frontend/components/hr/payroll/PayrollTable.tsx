@@ -273,7 +273,7 @@ const PayrollTable: React.FC<PayrollTableProps> = ({ gaji, onRefresh, periode })
                           )}
                         </Button>
                       )}
-                      {(g.status === "POSTED" || g.status === "DRAFT") && (
+                      {g.status === "POSTED" && (
                         <Button
                           variant="ghost" size="sm"
                           className="text-blue-600 hover:bg-blue-50 rounded-lg text-xs"

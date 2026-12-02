@@ -8,17 +8,23 @@ import { NotificationService } from "../../utils/firebase/notificationService.js
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Mendapatkan rentang tanggal untuk absensi dan gaji berdasarkan bulan periode
+ * Mendapatkan rentang tanggal untuk absensi dan gaji berdasarkan bulan periode.
+ * Menggunakan batas WIB (UTC+7) secara eksplisit agar konsisten di server UTC maupun WIB
+ * dan tidak menyerap jatuh tempo cicilan bulan berikutnya (mis. 1 Des 00:00 WIB = 30 Nov 17:00 UTC).
  */
 function getPayrollDateRanges(periode) {
   const periodDate = new Date(periode);
-  // Rentang untuk record Gaji (misal 1 Juni - 30 Juni)
-  const gajiStart = new Date(periodDate.getFullYear(), periodDate.getMonth(), 1);
-  const gajiEnd = new Date(periodDate.getFullYear(), periodDate.getMonth() + 1, 0, 23, 59, 59);
-  
-  // Rentang untuk cut-off Absensi, Pinjaman, Kasbon (21 bulan lalu - 20 bulan ini)
-  const cutoffStart = new Date(periodDate.getFullYear(), periodDate.getMonth() - 1, 21);
-  const cutoffEnd = new Date(periodDate.getFullYear(), periodDate.getMonth(), 20, 23, 59, 59);
+  const wibDate = new Date(periodDate.getTime() + 7 * 60 * 60 * 1000);
+  const year = wibDate.getUTCFullYear();
+  const month = wibDate.getUTCMonth(); // 0-indexed
+
+  // Rentang untuk record Gaji (1 s/d akhir bulan WIB)
+  const gajiStart = new Date(Date.UTC(year, month, 1, 0, 0, 0, 0) - 7 * 60 * 60 * 1000);
+  const gajiEnd = new Date(Date.UTC(year, month + 1, 0, 23, 59, 59, 999) - 7 * 60 * 60 * 1000);
+
+  // Rentang untuk cut-off Absensi, Pinjaman, Kasbon (21 bulan lalu - 20 bulan ini WIB)
+  const cutoffStart = new Date(Date.UTC(year, month - 1, 21, 0, 0, 0, 0) - 7 * 60 * 60 * 1000);
+  const cutoffEnd = new Date(Date.UTC(year, month, 20, 23, 59, 59, 999) - 7 * 60 * 60 * 1000);
 
   return { periodDate, gajiStart, gajiEnd, cutoffStart, cutoffEnd };
 }
@@ -837,6 +843,124 @@ export const processBulkPayroll = async (req, res) => {
 };
 
 /**
+ * Helper terpusat untuk mem-posting satu slip gaji ke GL + melunasi angsuran Pinjaman & Kasbon.
+ * Dipakai oleh postGaji dan postBulkPayroll agar jurnal & pemotongan selalu 100% konsisten.
+ */
+async function postSingleGajiInTx(tx, gaji, loanDetails, kasbonList, userId, options = {}) {
+  const referenceNumber = `PAYROLL-${gaji.id.substring(0, 8).toUpperCase()}`;
+
+  // Guard anti double-posting: pastikan belum ada jurnal aktif untuk slip gaji ini
+  const existingLedger = await tx.ledger.findFirst({
+    where: {
+      referenceNumber,
+      referenceType: "JOURNAL",
+      status: { not: "VOID" },
+    },
+    select: { id: true },
+  });
+  if (existingLedger) {
+    throw new Error(`Jurnal ${referenceNumber} sudah pernah di-posting sebelumnya`);
+  }
+
+  // A. Update status detail pinjaman (sesuai potonganPinjaman di record Gaji)
+  let remainingPinjamanToDeduct = Number(gaji.potonganPinjaman || 0);
+  for (const detail of loanDetails) {
+    if (remainingPinjamanToDeduct <= 0) break;
+
+    const currentLoan = await tx.pinjaman.findUnique({ where: { id: detail.pinjamanId } });
+    if (!currentLoan || Number(currentLoan.sisaPinjaman) <= 0) continue;
+
+    // Clamp agar sisaPinjaman tidak pernah negatif karena pembulatan Math.ceil angsuran
+    const toDeduct = Math.min(
+      remainingPinjamanToDeduct,
+      Number(detail.jumlahBayar),
+      Number(currentLoan.sisaPinjaman)
+    );
+
+    await tx.pinjamanDetail.update({
+      where: { id: detail.id },
+      data: { status: "PAID", tanggalBayar: options.paymentDate || new Date() },
+    });
+
+    const newSisa = Math.max(0, Number(currentLoan.sisaPinjaman) - toDeduct);
+    await tx.pinjaman.update({
+      where: { id: detail.pinjamanId },
+      data: {
+        sisaPinjaman: newSisa,
+        ...(newSisa <= 0 ? { status: "COMPLETED" } : {}),
+      },
+    });
+
+    remainingPinjamanToDeduct -= Math.min(remainingPinjamanToDeduct, Number(detail.jumlahBayar));
+  }
+
+  // B. Settle kasbon
+  let remainingKasbonToDeduct = Number(gaji.potonganKasbon || 0);
+  for (const kasbon of kasbonList) {
+    if (remainingKasbonToDeduct <= 0) break;
+
+    const toDeduct = Math.min(remainingKasbonToDeduct, Number(kasbon.jumlah));
+
+    await tx.kasbonSementara.update({
+      where: { id: kasbon.id },
+      data: { status: "SETTLED", tanggalPenyelesaian: options.paymentDate || new Date() },
+    });
+    remainingKasbonToDeduct -= toDeduct;
+  }
+
+  // C. GL Journal (lengkap & seimbang: Gross Debit == Total Potongan + Net Credit)
+  const totalPendapatan = gaji.gajiPokok + (gaji.tunjangan || 0) + gaji.upahLembur;
+
+  const ledgerEntries = [
+    // DEBIT: Beban Gaji (Gross)
+    { systemAccountKey: "EXPENSE_SALARY", debit: totalPendapatan, karyawanId: gaji.karyawanId },
+  ];
+
+  if (gaji.potonganPinjaman > 0) {
+    ledgerEntries.push({ systemAccountKey: "EMPLOYEE_LOAN_ACCOUNT", credit: gaji.potonganPinjaman, karyawanId: gaji.karyawanId });
+  }
+  if (gaji.potonganKasbon > 0) {
+    ledgerEntries.push({ systemAccountKey: "EMPLOYEE_CASH_ADVANCE", credit: gaji.potonganKasbon, karyawanId: gaji.karyawanId });
+  }
+  if (gaji.potonganDpGaji > 0) {
+    ledgerEntries.push({ systemAccountKey: "STAFF_ADVANCE", credit: gaji.potonganDpGaji, karyawanId: gaji.karyawanId });
+  }
+  if (gaji.pajak > 0) {
+    ledgerEntries.push({ systemAccountKey: "ACCOUNTS_PAYABLE", credit: gaji.pajak, keterangan: "Potongan Pajak PPh21" });
+  }
+
+  const totalPotonganLain = gaji.potongan || 0;
+  if (totalPotonganLain > 0) {
+    ledgerEntries.push({ systemAccountKey: "ACCOUNTS_PAYABLE", credit: totalPotonganLain, keterangan: "Potongan Lain-lain & Terlambat" });
+  }
+
+  // KREDIT: Net Salary (Hutang Gaji ke Karyawan)
+  ledgerEntries.push({ systemAccountKey: "ACCOUNTS_PAYABLE", credit: gaji.total, keterangan: `Hutang Gaji - ${gaji.karyawan.namaLengkap}` });
+
+  const periodLabel = gaji.periode.toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+  await createLedgerEntry({
+    referenceType: "JOURNAL",
+    referenceId: gaji.id,
+    referenceNumber,
+    tanggal: options.journalDate || gaji.periode,
+    keterangan: options.journalDescription || `Payroll POSTING ${periodLabel} - ${gaji.karyawan.namaLengkap}`,
+    entries: ledgerEntries,
+    createdById: userId,
+    tx,
+  });
+
+  // D. Update status Gaji ke POSTED (kecuali keepPublished untuk rekonsiliasi)
+  if (options.keepPublished) {
+    return gaji;
+  }
+
+  return tx.gaji.update({
+    where: { id: gaji.id },
+    data: { status: "POSTED" },
+  });
+}
+
+/**
  * POST /payroll/gaji/:id/post
  * Finalisasi draft gaji ke General Ledger dan update status pinjaman/kasbon
  */
@@ -851,93 +975,15 @@ export const postGaji = async (req, res) => {
     });
 
     if (!gaji) return res.status(404).json({ message: "Data gaji tidak ditemukan" });
-    if (gaji.status === "POSTED") return res.status(400).json({ message: "Gaji ini sudah di-posting sebelumnya" });
+    if (gaji.status !== "DRAFT") {
+      return res.status(400).json({ message: `Gaji berstatus ${gaji.status} tidak dapat di-posting ulang` });
+    }
 
     const { gajiStart, gajiEnd } = getPayrollDateRanges(gaji.periode);
     const { loanDetails, kasbonList } = await fetchPayrollData(gaji.karyawanId, gaji.periodeMulai, gaji.periodeSelesai, gajiStart, gajiEnd);
 
     const result = await prisma.$transaction(async (tx) => {
-      // A. Update status detail pinjaman (sesuai potonganPinjaman di record Gaji)
-      let remainingPinjamanToDeduct = Number(gaji.potonganPinjaman || 0);
-      for (const detail of loanDetails) {
-        if (remainingPinjamanToDeduct <= 0) break;
-
-        const toDeduct = Math.min(remainingPinjamanToDeduct, Number(detail.jumlahBayar));
-        
-        await tx.pinjamanDetail.update({ where: { id: detail.id }, data: { status: "PAID", tanggalBayar: new Date() } });
-        await tx.pinjaman.update({ where: { id: detail.pinjamanId }, data: { sisaPinjaman: { decrement: toDeduct } } });
-        
-        remainingPinjamanToDeduct -= toDeduct;
-
-        const updatedLoan = await tx.pinjaman.findUnique({ where: { id: detail.pinjamanId } });
-        if (updatedLoan && Number(updatedLoan.sisaPinjaman) <= 0) {
-          await tx.pinjaman.update({ where: { id: detail.pinjamanId }, data: { status: "COMPLETED" } });
-        }
-      }
-
-      // B. Settle kasbon
-      let remainingKasbonToDeduct = Number(gaji.potonganKasbon || 0);
-      for (const kasbon of kasbonList) {
-        if (remainingKasbonToDeduct <= 0) break;
-
-        const toDeduct = Math.min(remainingKasbonToDeduct, Number(kasbon.jumlah));
-        
-        await tx.kasbonSementara.update({ where: { id: kasbon.id }, data: { status: "SETTLED", tanggalPenyelesaian: new Date() } });
-        remainingKasbonToDeduct -= toDeduct;
-      }
-
-      // C. GL Journal
-      // Gross Salary (Total Pendapatan sebelum potongan)
-      const totalPendapatan = gaji.gajiPokok + (gaji.tunjangan || 0) + gaji.upahLembur;
-      
-      const ledgerEntries = [
-        // DEBIT: Beban Gaji (Gross)
-        { systemAccountKey: "EXPENSE_SALARY", debit: totalPendapatan, karyawanId: gaji.karyawanId },
-      ];
-
-      // KREDIT: Potongan-potongan
-      if (gaji.potonganPinjaman > 0) {
-        ledgerEntries.push({ systemAccountKey: "EMPLOYEE_LOAN_ACCOUNT", credit: gaji.potonganPinjaman, karyawanId: gaji.karyawanId });
-      }
-      if (gaji.potonganKasbon > 0) {
-        ledgerEntries.push({ systemAccountKey: "EMPLOYEE_CASH_ADVANCE", credit: gaji.potonganKasbon, karyawanId: gaji.karyawanId });
-      }
-      if (gaji.potonganDpGaji > 0) {
-        // DP Gaji biasanya mengurangi Piutang Karyawan/Staff Advance
-        ledgerEntries.push({ systemAccountKey: "STAFF_ADVANCE", credit: gaji.potonganDpGaji, karyawanId: gaji.karyawanId });
-      }
-      if (gaji.pajak > 0) {
-        // Hutang Pajak
-        ledgerEntries.push({ systemAccountKey: "ACCOUNTS_PAYABLE", credit: gaji.pajak, keterangan: "Potongan Pajak PPh21" });
-      }
-      
-      // Potongan Lain & Terlambat (Bisa dianggap sebagai pengurang beban atau pendapatan lain)
-      const totalPotonganLain = (gaji.potongan || 0); // Di database 'potongan' menyimpan (potonganLain + potonganTerlambat)
-      if (totalPotonganLain > 0) {
-        ledgerEntries.push({ systemAccountKey: "ACCOUNTS_PAYABLE", credit: totalPotonganLain, keterangan: "Potongan Lain-lain & Terlambat" });
-      }
-
-      // KREDIT: Net Salary (Hutang Gaji ke Karyawan)
-      ledgerEntries.push({ systemAccountKey: "ACCOUNTS_PAYABLE", credit: gaji.total, keterangan: `Hutang Gaji - ${gaji.karyawan.namaLengkap}` });
-
-      await createLedgerEntry({
-        referenceType: "JOURNAL",
-        referenceId: gaji.id,
-        referenceNumber: `PAYROLL-${gaji.id.substring(0, 8).toUpperCase()}`,
-        tanggal: gaji.periode,
-        keterangan: `Payroll POSTING ${gaji.periode.toLocaleDateString("id-ID", { month: "long", year: "numeric" })} - ${gaji.karyawan.namaLengkap}`,
-        entries: ledgerEntries,
-        createdById: req.user?.id || "SYSTEM",
-        tx,
-      });
-
-      // D. Update status Gaji ke POSTED
-      const updatedGaji = await tx.gaji.update({
-        where: { id: gaji.id },
-        data: { status: "POSTED" },
-      });
-
-      return updatedGaji;
+      return postSingleGajiInTx(tx, gaji, loanDetails, kasbonList, req.user?.id || "SYSTEM");
     }, { timeout: 30000 });
 
     res.json({ message: "Gaji berhasil di-posting ke General Ledger", data: result });
@@ -975,59 +1021,11 @@ export const postBulkPayroll = async (req, res) => {
 
     for (const gaji of drafts) {
       try {
-        const { gajiStart, gajiEnd } = getPayrollDateRanges(gaji.periode);
-        const { loanDetails, kasbonList } = await fetchPayrollData(gaji.karyawanId, gaji.periodeMulai, gaji.periodeSelesai, gajiStart, gajiEnd);
+        const { gajiStart: gStart, gajiEnd: gEnd } = getPayrollDateRanges(gaji.periode);
+        const { loanDetails, kasbonList } = await fetchPayrollData(gaji.karyawanId, gaji.periodeMulai, gaji.periodeSelesai, gStart, gEnd);
 
         await prisma.$transaction(async (tx) => {
-          // A. Loans
-          let remainingPinjamanToDeduct = Number(gaji.potonganPinjaman || 0);
-          for (const detail of loanDetails) {
-            if (remainingPinjamanToDeduct <= 0) break;
-            const toDeduct = Math.min(remainingPinjamanToDeduct, Number(detail.jumlahBayar));
-            await tx.pinjamanDetail.update({ where: { id: detail.id }, data: { status: "PAID", tanggalBayar: new Date() } });
-            await tx.pinjaman.update({ where: { id: detail.pinjamanId }, data: { sisaPinjaman: { decrement: toDeduct } } });
-            remainingPinjamanToDeduct -= toDeduct;
-            const updatedLoan = await tx.pinjaman.findUnique({ where: { id: detail.pinjamanId } });
-            if (updatedLoan && Number(updatedLoan.sisaPinjaman) <= 0) {
-              await tx.pinjaman.update({ where: { id: detail.pinjamanId }, data: { status: "COMPLETED" } });
-            }
-          }
-
-          // B. Kasbon
-          let remainingKasbonToDeduct = Number(gaji.potonganKasbon || 0);
-          for (const kasbon of kasbonList) {
-            if (remainingKasbonToDeduct <= 0) break;
-            const toDeduct = Math.min(remainingKasbonToDeduct, Number(kasbon.jumlah));
-            await tx.kasbonSementara.update({ where: { id: kasbon.id }, data: { status: "SETTLED", tanggalPenyelesaian: new Date() } });
-            remainingKasbonToDeduct -= toDeduct;
-          }
-
-          // C. Journal
-          const totalPendapatan = gaji.gajiPokok + (gaji.tunjangan || 0) + gaji.upahLembur;
-          const ledgerEntries = [
-            { systemAccountKey: "EXPENSE_SALARY", debit: totalPendapatan, karyawanId: gaji.karyawanId },
-          ];
-          if (gaji.potonganPinjaman > 0) ledgerEntries.push({ systemAccountKey: "EMPLOYEE_LOAN_ACCOUNT", credit: gaji.potonganPinjaman, karyawanId: gaji.karyawanId });
-          if (gaji.potonganKasbon > 0)   ledgerEntries.push({ systemAccountKey: "EMPLOYEE_CASH_ADVANCE", credit: gaji.potonganKasbon, karyawanId: gaji.karyawanId });
-          ledgerEntries.push({ systemAccountKey: "ACCOUNTS_PAYABLE", credit: gaji.total });
-          if (gaji.pajak > 0) ledgerEntries.push({ systemAccountKey: "ACCOUNTS_PAYABLE", credit: gaji.pajak, keterangan: "Potongan Pajak PPh21" });
-
-          await createLedgerEntry({
-            referenceType: "JOURNAL",
-            referenceId: gaji.id,
-            referenceNumber: `PAYROLL-${gaji.id.substring(0, 8).toUpperCase()}`,
-            tanggal: gaji.periode,
-            keterangan: `Payroll Bulk POSTING ${gaji.periode.toLocaleDateString("id-ID", { month: "long", year: "numeric" })} - ${gaji.karyawan.namaLengkap}`,
-            entries: ledgerEntries,
-            createdById: req.user?.id || "SYSTEM",
-            tx,
-          });
-
-          // D. Status
-          await tx.gaji.update({
-            where: { id: gaji.id },
-            data: { status: "POSTED" },
-          });
+          await postSingleGajiInTx(tx, gaji, loanDetails, kasbonList, req.user?.id || "SYSTEM");
         }, { timeout: 30000 });
 
         results.success.push({ gajiId: gaji.id, namaLengkap: gaji.karyawan.namaLengkap });
@@ -1068,9 +1066,14 @@ export const voidGaji = async (req, res) => {
     if (!gaji) return res.status(404).json({ message: "Data gaji tidak ditemukan" });
     if (gaji.status === "DRAFT") return res.status(400).json({ message: "Gaji ini masih berstatus DRAFT" });
 
-    // 2. Cari jurnal terkait
+    // 2. Cari jurnal terkait berdasarkan referenceNumber (kolom valid di model Ledger)
+    const payrollRefNumber = `PAYROLL-${gaji.id.substring(0, 8).toUpperCase()}`;
     const ledger = await prisma.ledger.findFirst({
-      where: { referenceId: gaji.id, referenceType: "JOURNAL" },
+      where: {
+        referenceNumber: payrollRefNumber,
+        referenceType: "JOURNAL",
+        status: { not: "VOID" },
+      },
       include: { ledgerLines: true },
     });
 
@@ -1288,7 +1291,11 @@ export const publishGaji = async (req, res) => {
 
     if (!gaji) return res.status(404).json({ message: "Data gaji tidak ditemukan" });
     if (gaji.status === "PUBLISHED") return res.status(400).json({ message: "Gaji ini sudah dipublikasikan" });
-    // DRAFT allowed for trial as requested
+    if (gaji.status !== "POSTED") {
+      return res.status(400).json({
+        message: "Slip gaji masih berstatus DRAFT. Harap lakukan Posting terlebih dahulu agar potongan pinjaman, kasbon, dan jurnal akuntansi tercatat sebelum dipublikasikan.",
+      });
+    }
     
     const updated = await prisma.gaji.update({
       where: { id },
@@ -1329,22 +1336,26 @@ export const publishBulkPayroll = async (req, res) => {
     const { periode } = req.body;
     if (!periode) return res.status(400).json({ message: "periode wajib diisi" });
 
-    const periodDate   = new Date(periode);
-    const startOfMonth = new Date(periodDate.getFullYear(), periodDate.getMonth(), 1);
-    const endOfMonth   = new Date(periodDate.getFullYear(), periodDate.getMonth() + 1, 0, 23, 59, 59);
+    const { periodDate, gajiStart: startOfMonth, gajiEnd: endOfMonth } = getPayrollDateRanges(periode);
 
-    // Fetch affected payrolls to notify employees
+    // Hanya slip gaji berstatus POSTED yang boleh dipublikasikan (mencegah DRAFT melompati pemotongan pinjaman/kasbon & GL)
     const publishedGaji = await prisma.gaji.findMany({
       where: {
-        status: { in: ["POSTED", "DRAFT"] },
+        status: "POSTED",
         periode: { gte: startOfMonth, lte: endOfMonth },
       },
       include: { karyawan: true },
     });
 
+    if (publishedGaji.length === 0) {
+      return res.status(400).json({
+        message: "Tidak ada slip gaji berstatus POSTED untuk dipublikasikan. Harap lakukan Posting Massal terlebih dahulu.",
+      });
+    }
+
     const result = await prisma.gaji.updateMany({
       where: {
-        status: { in: ["POSTED", "DRAFT"] }, // Allow both for trial
+        status: "POSTED",
         periode: { gte: startOfMonth, lte: endOfMonth },
       },
       data: { status: "PUBLISHED" },

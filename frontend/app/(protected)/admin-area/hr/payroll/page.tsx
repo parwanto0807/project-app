@@ -199,23 +199,23 @@ export default function PayrollPage() {
                 {summary && summary.totalDrafts > 0 && (
                   <Button
                     variant="outline"
-                    className="rounded-xl border-blue-200 text-blue-700 hover:bg-blue-50"
+                    className="rounded-xl border-emerald-200 text-emerald-700 hover:bg-emerald-50"
                     onClick={() => setPostBulkOpen(true)}
-                    disabled={true} // Disabled sesuai permintaan user
+                    disabled={isPostingBulk}
                   >
                     <Send className="h-4 w-4 mr-2" />
                     Posting Massal ({summary.totalDrafts})
                   </Button>
                 )}
-                {summary && (summary.totalPosted > 0 || summary.totalDrafts > 0) && (
+                {summary && summary.totalPosted > 0 && (
                   <Button
                     variant="outline"
                     className="rounded-xl border-blue-200 text-blue-700 hover:bg-blue-50"
                     onClick={() => setPublishBulkOpen(true)}
-                    disabled={summary.totalPosted === 0 && summary.totalDrafts === 0}
+                    disabled={isPublishingBulk || summary.totalPosted === 0}
                   >
                     <Send className="h-4 w-4 mr-2" />
-                    Publish Massal ({summary.totalPosted + summary.totalDrafts})
+                    Publish Massal ({summary.totalPosted})
                   </Button>
                 )}
                 <Button
@@ -375,7 +375,7 @@ export default function PayrollPage() {
                 <AlertDialogTitle className="text-xl font-black text-gray-900">Publikasikan Massal Gaji?</AlertDialogTitle>
               </div>
               <AlertDialogDescription className="text-gray-600">
-                Anda akan mempublikasikan sebanyak <strong>{(summary?.totalPosted || 0) + (summary?.totalDrafts || 0)}</strong> slip gaji (Draft & Posted) agar bisa dilihat oleh karyawan di aplikasi mobile.
+                Anda akan mempublikasikan sebanyak <strong>{summary?.totalPosted || 0}</strong> slip gaji berstatus <strong>POSTED</strong> agar bisa dilihat oleh karyawan di aplikasi mobile.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
