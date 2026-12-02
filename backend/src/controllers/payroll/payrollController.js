@@ -456,6 +456,240 @@ export const getAllGaji = async (req, res) => {
   }
 };
 
+/**
+ * GET /payroll/gaji/:id/deduction-details
+ * Read-only crosscheck detail potongan Pinjaman, Kasbon, dan Jurnal GL untuk 1 slip gaji
+ * (tetap dapat diakses walaupun periode sudah POSTED / PUBLISHED / closing bulan lalu).
+ */
+export const getGajiDeductionDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const gaji = await prisma.gaji.findUnique({
+      where: { id },
+      include: {
+        karyawan: {
+          select: {
+            id: true,
+            namaLengkap: true,
+            nik: true,
+            jabatan: true,
+            departemen: true,
+          },
+        },
+      },
+    });
+
+    if (!gaji) return res.status(404).json({ message: "Data gaji tidak ditemukan" });
+
+    const { gajiStart, gajiEnd } = getPayrollDateRanges(gaji.periode);
+    const refNo = `PAYROLL-${gaji.id.substring(0, 8).toUpperCase()}`;
+
+    const [ledger, allLoans, allKasbons] = await Promise.all([
+      prisma.ledger.findFirst({
+        where: {
+          referenceNumber: refNo,
+          referenceType: "JOURNAL",
+          status: { not: "VOID" },
+        },
+        select: {
+          id: true,
+          ledgerNumber: true,
+          referenceNumber: true,
+          transactionDate: true,
+          status: true,
+          createdAt: true,
+        },
+      }),
+      prisma.pinjaman.findMany({
+        where: {
+          karyawanId: gaji.karyawanId,
+          status: { in: ["ACTIVE", "COMPLETED"] },
+        },
+        include: {
+          details: { orderBy: { bulanKe: "asc" } },
+        },
+        orderBy: { tanggalPinjam: "asc" },
+      }),
+      prisma.kasbonSementara.findMany({
+        where: {
+          karyawanId: gaji.karyawanId,
+          status: { in: ["APPROVED", "SETTLED"] },
+        },
+        orderBy: [{ bulanPotong: "asc" }, { tanggal: "asc" }],
+      }),
+    ]);
+
+    const isInLedgerTx = (dt) => {
+      if (!dt || !ledger?.createdAt) return false;
+      return Math.abs(new Date(dt).getTime() - new Date(ledger.createdAt).getTime()) <= 5 * 60 * 1000;
+    };
+
+    const isInPeriodRange = (dt) => {
+      if (!dt) return false;
+      const t = new Date(dt).getTime();
+      return t >= gajiStart.getTime() && t <= gajiEnd.getTime();
+    };
+
+    const mapLoanItem = (loan, d) => ({
+      detailId: d.id,
+      pinjamanId: loan.id,
+      tanggalPinjam: loan.tanggalPinjam,
+      keterangan: loan.keterangan || "Pinjaman Karyawan",
+      jumlahPinjaman: Number(loan.jumlahPinjaman),
+      tenor: loan.tenor,
+      bulanKe: d.bulanKe,
+      tanggalJatuhTempo: d.tanggalJatuhTempo,
+      tanggalBayar: d.tanggalBayar,
+      jumlahBayar: Number(d.jumlahBayar),
+      statusDetail: d.status,
+      statusPinjaman: loan.status,
+      sisaPinjaman: Number(loan.sisaPinjaman),
+    });
+
+    const mapKasbonItem = (k) => ({
+      id: k.id,
+      tanggal: k.tanggal,
+      bulanPotong: k.bulanPotong,
+      tanggalPenyelesaian: k.tanggalPenyelesaian,
+      jumlah: Number(k.jumlah),
+      keperluan: k.keperluan || "Kasbon Sementara",
+      status: k.status,
+      isPosted: k.isPosted,
+    });
+
+    // 1. Rincian angsuran pinjaman yang memotong slip gaji ini
+    let loanItems = [];
+    if (gaji.status === "DRAFT") {
+      for (const loan of allLoans) {
+        if (loan.status !== "ACTIVE" || Number(loan.sisaPinjaman) <= 0) continue;
+        const next = (loan.details || []).find((d) => d.status === "PENDING");
+        if (next && new Date(next.tanggalJatuhTempo) <= gajiEnd) {
+          loanItems.push(mapLoanItem(loan, next));
+        }
+      }
+    } else {
+      // Prioritas 1: detail yang dibayar persis dalam transaksi posting payroll (<= 5 menit dari ledger.createdAt)
+      for (const loan of allLoans) {
+        for (const d of (loan.details || []).filter((x) => x.status === "PAID" && isInLedgerTx(x.tanggalBayar))) {
+          loanItems.push(mapLoanItem(loan, d));
+        }
+      }
+      // Prioritas 2: fallback rentang periode bulan gaji (mis. posting susulan / data lama)
+      if (loanItems.length === 0 && Number(gaji.potonganPinjaman || 0) > 0) {
+        for (const loan of allLoans) {
+          for (const d of (loan.details || []).filter((x) => x.status === "PAID" && isInPeriodRange(x.tanggalBayar))) {
+            loanItems.push(mapLoanItem(loan, d));
+          }
+        }
+      }
+    }
+
+    // Ringkasan pinjaman aktif saat ini (untuk crosscheck saldo berjalan)
+    const activeLoans = allLoans
+      .filter((l) => l.status === "ACTIVE" && Number(l.sisaPinjaman) > 0)
+      .map((l) => {
+        const paidCount = (l.details || []).filter((d) => d.status === "PAID").length;
+        const nextPending = (l.details || []).find((d) => d.status === "PENDING");
+        return {
+          id: l.id,
+          tanggalPinjam: l.tanggalPinjam,
+          keterangan: l.keterangan || "Pinjaman Karyawan",
+          jumlahPinjaman: Number(l.jumlahPinjaman),
+          tenor: l.tenor,
+          paidCount,
+          angsuranBulanan: Number(l.angsuranBulanan),
+          sisaPinjaman: Number(l.sisaPinjaman),
+          nextDueDate: nextPending?.tanggalJatuhTempo || null,
+        };
+      });
+
+    // 2. Rincian kasbon yang memotong slip gaji ini
+    let kasbonItems = [];
+    if (gaji.status === "DRAFT") {
+      kasbonItems = allKasbons
+        .filter((k) => k.status === "APPROVED" && k.isPosted && k.bulanPotong && new Date(k.bulanPotong) <= gajiEnd)
+        .map(mapKasbonItem);
+    } else {
+      // Prioritas 1: kasbon yang dilunasi dalam transaksi posting payroll yang sama (tidak tercampur pelunasan manual tengah bulan)
+      kasbonItems = allKasbons
+        .filter((k) => k.status === "SETTLED" && isInLedgerTx(k.tanggalPenyelesaian))
+        .map(mapKasbonItem);
+
+      // Prioritas 2: fallback pelunasan pada periode bulan gaji & bulanPotong sesuai periode
+      if (kasbonItems.length === 0 && Number(gaji.potonganKasbon || 0) > 0) {
+        kasbonItems = allKasbons
+          .filter((k) => k.status === "SETTLED" && isInPeriodRange(k.tanggalPenyelesaian) && isInPeriodRange(k.bulanPotong))
+          .map(mapKasbonItem);
+      }
+
+      // Prioritas 3: fallback pelunasan dalam rentang periode bulan gaji saja
+      if (kasbonItems.length === 0 && Number(gaji.potonganKasbon || 0) > 0) {
+        kasbonItems = allKasbons
+          .filter((k) => k.status === "SETTLED" && isInPeriodRange(k.tanggalPenyelesaian))
+          .map(mapKasbonItem);
+      }
+    }
+
+    const openKasbons = allKasbons
+      .filter((k) => k.status === "APPROVED" && k.isPosted)
+      .map((k) => ({
+        id: k.id,
+        tanggal: k.tanggal,
+        bulanPotong: k.bulanPotong,
+        jumlah: Number(k.jumlah),
+        keperluan: k.keperluan || "Kasbon Sementara",
+      }));
+
+    const slipPinjaman = Number(gaji.potonganPinjaman || 0);
+    const matchedPinjaman = loanItems.reduce((s, i) => s + i.jumlahBayar, 0);
+    const slipKasbon = Number(gaji.potonganKasbon || 0);
+    const matchedKasbon = kasbonItems.reduce((s, i) => s + i.jumlah, 0);
+
+    res.json({
+      gaji: {
+        id: gaji.id,
+        periode: gaji.periode,
+        periodeMulai: gaji.periodeMulai,
+        periodeSelesai: gaji.periodeSelesai,
+        status: gaji.status,
+        potonganPinjaman: slipPinjaman,
+        potonganKasbon: slipKasbon,
+        potonganDpGaji: Number(gaji.potonganDpGaji || 0),
+        pajak: Number(gaji.pajak || 0),
+        potongan: Number(gaji.potongan || 0),
+        total: Number(gaji.total || 0),
+      },
+      karyawan: gaji.karyawan,
+      ledger: ledger
+        ? {
+            ledgerNumber: ledger.ledgerNumber,
+            referenceNumber: ledger.referenceNumber,
+            transactionDate: ledger.transactionDate,
+            status: ledger.status,
+          }
+        : null,
+      pinjaman: {
+        slipAmount: slipPinjaman,
+        matchedAmount: matchedPinjaman,
+        selisih: Math.round(slipPinjaman - matchedPinjaman),
+        items: loanItems,
+        activeLoans,
+      },
+      kasbon: {
+        slipAmount: slipKasbon,
+        matchedAmount: matchedKasbon,
+        selisih: Math.round(slipKasbon - matchedKasbon),
+        items: kasbonItems,
+        openKasbons,
+      },
+    });
+  } catch (error) {
+    console.error("Error getGajiDeductionDetails:", error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
 export const getPayrollSummary = async (req, res) => {
   try {
     const { periode } = req.query;

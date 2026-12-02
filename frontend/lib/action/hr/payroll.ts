@@ -313,3 +313,20 @@ export async function updateGlobalPayrollConfig(data: any) {
     return { success: false, error: (error as Error).message };
   }
 }
+
+
+export async function fetchGajiDeductionDetails(id: string) {
+  try {
+    const res = await serverFetch(`${API_URL}/api/payroll/gaji/${id}/deduction-details`, {
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || `Gagal memuat detail potongan (${res.status})`);
+    }
+    return { data: await res.json(), error: null };
+  } catch (error) {
+    return { data: null, error: (error as Error).message };
+  }
+}

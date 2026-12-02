@@ -2,6 +2,7 @@ import express from "express";
 import { authenticateToken } from "../../middleware/authMiddleware.js";
 import {
   getAllGaji,
+  getGajiDeductionDetails,
   createGaji,
   getPayrollSummary,
   getPayrollPreview,
@@ -27,6 +28,7 @@ const router = express.Router();
 
 // Gaji / Slip
 router.get("/gaji", getAllGaji);
+router.get("/gaji/:id/deduction-details", getGajiDeductionDetails);
 router.post("/gaji", createGaji);
 router.patch("/gaji/:id", updateGaji);
 router.delete("/gaji/:id", deleteGaji);

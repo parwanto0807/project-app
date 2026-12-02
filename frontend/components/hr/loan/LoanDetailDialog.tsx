@@ -207,9 +207,9 @@ const LoanDetailDialog: React.FC<LoanDetailDialogProps> = ({ loan, open, onClose
                         </>
                       )}
                       {detail.status === "PAID" && (
-                        <p className="text-[10px] text-emerald-600 font-medium">
-                          {detail.tanggalBayar ? format(new Date(detail.tanggalBayar), "dd/MM/yy") : "-"}
-                        </p>
+                        <span className="inline-flex items-center rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-sm font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                          {detail.tanggalBayar ? format(new Date(detail.tanggalBayar), "dd MMM yyyy", { locale: id }) : "-"}
+                        </span>
                       )}
                     </TableCell>
                   </TableRow>

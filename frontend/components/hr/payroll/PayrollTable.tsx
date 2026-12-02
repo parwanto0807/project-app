@@ -10,7 +10,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Eye, Trash2, Loader2, AlertTriangle, Calendar, Send, RotateCcw, Printer, Edit, CheckCircle } from "lucide-react";
+import { Eye, Trash2, Loader2, AlertTriangle, Calendar, Send, RotateCcw, Printer, Edit, CheckCircle, ListChecks } from "lucide-react";
 import { format } from "date-fns";
 import { id } from "date-fns/locale";
 import { deleteGaji, postGaji, voidGaji, publishGaji } from "@/lib/action/hr/payroll";
@@ -31,6 +31,7 @@ const fmt = (v: number) =>
 
 const PayrollTable: React.FC<PayrollTableProps> = ({ gaji, onRefresh, periode }) => {
   const [selectedSlip, setSelectedSlip] = useState<any | null>(null);
+  const [slipInitialTab, setSlipInitialTab] = useState<"slip" | "crosscheck">("slip");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deletingName, setDeletingName] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
@@ -220,6 +221,18 @@ const PayrollTable: React.FC<PayrollTableProps> = ({ gaji, onRefresh, periode })
                       {g.potonganKasbon > 0 && (
                         <div className="text-[10px] text-gray-400">Kasbon: {fmt(g.potonganKasbon)}</div>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSlipInitialTab("crosscheck");
+                          setSelectedSlip(g);
+                        }}
+                        className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 hover:underline w-fit"
+                        title="Lihat rincian potongan pinjaman & kasbon untuk crosscheck"
+                      >
+                        <ListChecks className="h-3 w-3" />
+                        Crosscheck Detail
+                      </button>
                     </div>
                   </TableCell>
                   <TableCell>
@@ -255,7 +268,10 @@ const PayrollTable: React.FC<PayrollTableProps> = ({ gaji, onRefresh, periode })
                       <Button
                         variant="ghost" size="sm"
                         className="text-blue-600 hover:bg-blue-50 rounded-lg text-xs"
-                        onClick={() => setSelectedSlip(g)}
+                        onClick={() => {
+                          setSlipInitialTab("slip");
+                          setSelectedSlip(g);
+                        }}
                       >
                         <Eye className="h-3 w-3 mr-1" />Slip
                       </Button>
@@ -345,6 +361,7 @@ const PayrollTable: React.FC<PayrollTableProps> = ({ gaji, onRefresh, periode })
         <PayrollSlipDialog
           gaji={selectedSlip}
           open={!!selectedSlip}
+          initialTab={slipInitialTab}
           onClose={() => setSelectedSlip(null)}
         />
       )}
