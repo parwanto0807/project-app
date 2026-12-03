@@ -67,6 +67,32 @@ interface BackendErrorResponse {
     errors: BackendValidationError[];
 }
 
+interface AccountingPeriodLite {
+    id: string;
+    periodCode: string;
+    periodName: string;
+    fiscalYear: number;
+    periodMonth: number;
+    isClosed: boolean;
+}
+
+const formatLocalDateInput = (value: Date | string | null | undefined): string => {
+    if (!value) return "";
+    const d = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(d.getTime())) return "";
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+};
+
+const parseLocalDateInput = (value: string): Date | null => {
+    if (!value) return null;
+    const parts = value.split("-").map(Number);
+    if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return null;
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+};
+
 type UangMukaFormData = {
     jumlah: number;
     metodePencairan: "CASH" | "BANK_TRANSFER" | "E_WALLET";
@@ -120,6 +146,7 @@ export function PrCreateFormFrVerify({
     const [karyawanList, setKaryawanList] = useState<{ id: string; namaLengkap: string }[]>([]);
     const [searchKaryawan, setSearchKaryawan] = useState("");
     const [showKaryawanDropdown, setShowKaryawanDropdown] = useState(false);
+    const [accountingPeriods, setAccountingPeriods] = useState<AccountingPeriodLite[]>([]);
     const router = useRouter();
 
     const form = useForm<CreateUangMukaInput>({
@@ -163,7 +190,56 @@ export function PrCreateFormFrVerify({
         };
         fetchAccounts();
         fetchKaryawan();
+        fetchAccountingPeriods();
     }, []);
+
+    async function fetchAccountingPeriods() {
+        try {
+            const res = await fetch(
+                `${process.env.NEXT_PUBLIC_API_URL}/api/accounting/periods?limit=100`,
+                { credentials: "include" }
+            );
+            const json = await res.json();
+            const list = Array.isArray(json?.data) ? json.data : [];
+            setAccountingPeriods(list);
+        } catch (err) {
+            console.warn("Gagal memuat periode akuntansi:", err);
+        }
+    }
+
+    const openPeriods = useMemo(() => {
+        return accountingPeriods
+            .filter((p) => !p.isClosed)
+            .sort((a, b) =>
+                a.fiscalYear !== b.fiscalYear
+                    ? a.fiscalYear - b.fiscalYear
+                    : a.periodMonth - b.periodMonth
+            );
+    }, [accountingPeriods]);
+
+    const minOpenPeriodDate = useMemo(() => {
+        if (openPeriods.length === 0) return "";
+        const earliest = openPeriods[0];
+        return `${earliest.fiscalYear}-${String(earliest.periodMonth).padStart(2, "0")}-01`;
+    }, [openPeriods]);
+
+    const activePeriodLabel = useMemo(() => {
+        if (openPeriods.length === 0) return "";
+        return openPeriods.map((p) => p.periodName).join(", ");
+    }, [openPeriods]);
+
+    const findClosedPeriodForDate = (dateValue: Date | string | null | undefined) => {
+        if (!dateValue || accountingPeriods.length === 0) return null;
+        const d = dateValue instanceof Date ? dateValue : new Date(dateValue);
+        if (Number.isNaN(d.getTime())) return null;
+        const year = d.getFullYear();
+        const month = d.getMonth() + 1;
+        return (
+            accountingPeriods.find(
+                (p) => p.isClosed && p.fiscalYear === year && p.periodMonth === month
+            ) || null
+        );
+    };
 
     async function fetchKaryawan() {
         try {
@@ -390,6 +466,20 @@ export function PrCreateFormFrVerify({
 
 
     const onSubmitForm: SubmitHandler<UangMukaFormData> = async (values) => {
+        // Cegah submit jika Tanggal Pencairan jatuh pada periode akuntansi yang sudah CLOSED
+        if (values.tanggalPencairan) {
+            const closedPeriod = findClosedPeriodForDate(values.tanggalPencairan);
+            if (closedPeriod) {
+                const openHint = activePeriodLabel
+                    ? `Periode aktif: ${activePeriodLabel}.`
+                    : "Gunakan tanggal di periode akuntansi aktif.";
+                const msg = `Periode ${closedPeriod.periodName} (${closedPeriod.periodCode}) sudah ditutup (CLOSED). ${openHint} Atau kosongkan Tanggal Pencairan agar otomatis memakai tanggal hari ini.`;
+                form.setError("tanggalPencairan", { type: "manual", message: msg });
+                toast.error(msg, { duration: 6000 });
+                return;
+            }
+        }
+
         // Jika ada SPK, tampilkan warning karena akan langsung menjurnal
         if (values.spkId) {
             setFormValues(values);
@@ -437,26 +527,61 @@ export function PrCreateFormFrVerify({
         } catch (err: unknown) {
             console.error("❌ Error dalam onSubmitForm:", err);
 
-            // Handle validation errors dari backend
+            const errObj = err as Error & {
+                __toastShown?: boolean;
+                validationErrors?: BackendValidationError[];
+            };
+
+            // 1. Structured validationErrors dari actionUm.ts
+            if (Array.isArray(errObj?.validationErrors) && errObj.validationErrors.length > 0) {
+                const errors: Record<string, string> = {};
+                errObj.validationErrors.forEach((validationError) => {
+                    const rawField = validationError.field || validationError.path;
+                    if (rawField && validationError.message) {
+                        const fieldName = mapBackendFieldToFormField(rawField);
+                        errors[fieldName] = validationError.message;
+                        form.setError(fieldName as keyof CreateUangMukaInput, {
+                            type: "server",
+                            message: validationError.message,
+                        });
+                    }
+                });
+                setBackendErrors(errors);
+                if (!errObj.__toastShown) {
+                    toast.error(errObj.message || "Terdapat error validasi. Silakan periksa form.");
+                }
+                return;
+            }
+
+            // 2. Fallback untuk legacy JSON error string atau plain Error
             if (err && typeof err === 'object' && 'message' in err) {
-                const error = err as Error;
+                const error = err as Error & { __toastShown?: boolean };
                 try {
                     const errorResponse: BackendErrorResponse = JSON.parse(error.message);
                     if (errorResponse.errors && Array.isArray(errorResponse.errors)) {
                         const errors: Record<string, string> = {};
                         errorResponse.errors.forEach((validationError: BackendValidationError) => {
-                            if (validationError.field && validationError.message) {
-                                const fieldName = mapBackendFieldToFormField(validationError.field);
+                            const rawField = validationError.field || validationError.path;
+                            if (rawField && validationError.message) {
+                                const fieldName = mapBackendFieldToFormField(rawField);
                                 errors[fieldName] = validationError.message;
+                                form.setError(fieldName as keyof CreateUangMukaInput, {
+                                    type: "server",
+                                    message: validationError.message,
+                                });
                             }
                         });
                         setBackendErrors(errors);
-                        toast.error("Terdapat error validasi. Silakan periksa form.");
-                    } else {
+                        if (!error.__toastShown) {
+                            toast.error(errorResponse.message || "Terdapat error validasi. Silakan periksa form.");
+                        }
+                    } else if (!error.__toastShown) {
                         toast.error(errorResponse.message || "Gagal Approval Request");
                     }
                 } catch {
-                    toast.error(error.message || "Gagal Approval Request");
+                    if (!error.__toastShown) {
+                        toast.error(error.message || "Gagal Approval Request");
+                    }
                 }
             } else {
                 toast.error("Terjadi error yang tidak diketahui");
@@ -1078,29 +1203,50 @@ export function PrCreateFormFrVerify({
                         <FormField
                             control={form.control}
                             name="tanggalPencairan"
-                            render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel className="text-sm font-medium flex items-center space-x-2">
-                                        <Calendar className="h-4 w-4" />
-                                        <span>Tanggal Pencairan (Opsional)</span>
-                                    </FormLabel>
-                                    <FormControl>
-                                        <Input
-                                            type="date"
-                                            value={field.value ? new Date(field.value).toISOString().split("T")[0] : ""}
-                                            onChange={(e) => {
-                                                const date = e.target.value ? new Date(e.target.value) : null;
-                                                field.onChange(date);
-                                            }}
-                                            className="h-12 text-base"
-                                        />
-                                    </FormControl>
-                                    <div className="text-xs text-muted-foreground mt-1">
-                                        Kosongkan jika belum tahu tanggal pencairan
-                                    </div>
-                                    <FormMessage className="text-xs" />
-                                </FormItem>
-                            )}
+                            render={({ field }) => {
+                                const closedPeriodWarning = findClosedPeriodForDate(field.value);
+                                return (
+                                    <FormItem>
+                                        <FormLabel className="text-sm font-medium flex items-center space-x-2">
+                                            <Calendar className="h-4 w-4" />
+                                            <span>Tanggal Pencairan (Opsional)</span>
+                                        </FormLabel>
+                                        <FormControl>
+                                            <Input
+                                                type="date"
+                                                min={minOpenPeriodDate || undefined}
+                                                value={formatLocalDateInput(field.value)}
+                                                onChange={(e) => {
+                                                    const date = parseLocalDateInput(e.target.value);
+                                                    field.onChange(date);
+                                                    form.clearErrors("tanggalPencairan");
+                                                }}
+                                                className={`h-12 text-base ${
+                                                    closedPeriodWarning ? "border-red-500 focus-visible:ring-red-500" : ""
+                                                }`}
+                                            />
+                                        </FormControl>
+                                        {closedPeriodWarning ? (
+                                            <div className="text-xs text-red-600 font-medium mt-1">
+                                                Periode {closedPeriodWarning.periodName} ({closedPeriodWarning.periodCode}) sudah ditutup (CLOSED).{" "}
+                                                {activePeriodLabel
+                                                    ? `Pilih tanggal di periode aktif (${activePeriodLabel}) atau kosongkan.`
+                                                    : "Pilih tanggal di periode aktif atau kosongkan."}
+                                            </div>
+                                        ) : (
+                                            <div className="text-xs text-muted-foreground mt-1">
+                                                Kosongkan agar otomatis memakai tanggal hari ini saat pencairan.
+                                                {activePeriodLabel && (
+                                                    <span className="ml-1 font-medium text-emerald-700 dark:text-emerald-400">
+                                                        Periode aktif: {activePeriodLabel}.
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+                                        <FormMessage className="text-xs" />
+                                    </FormItem>
+                                );
+                            }}
                         />
 
                         {/* Keterangan */}

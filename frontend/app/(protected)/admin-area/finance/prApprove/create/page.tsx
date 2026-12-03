@@ -18,7 +18,6 @@ import { useApprovedPurchaseRequests } from "@/hooks/use-pr";
 import { useEffect } from "react";
 import { AdminLoading } from "@/components/admin-loading";
 import { useCreateUangMuka } from "@/hooks/use-um";
-import { toast } from "sonner";
 import { CreateUangMukaInput } from "@/types/typesUm";
 import { useSession } from "@/components/clientSessionProvider";
 
@@ -33,9 +32,8 @@ export default function UMCreatePageAdmin() {
     const { approvedPurchaseRequests, loading: prLoading } = useApprovedPurchaseRequests();
 
     const {
-        mutate: createUangMuka,
+        mutateAsync: createUangMuka,
         isPending: submitting,
-        error: submitError,
     } = useCreateUangMuka();
 
     // Redirect jika bukan admin atau super
@@ -45,35 +43,11 @@ export default function UMCreatePageAdmin() {
         }
     }, [user, userLoading, router]);
 
-    // Handle error submission
-    useEffect(() => {
-        if (submitError) {
-            console.error("Error creating Uang Muka:", submitError);
-            toast.error("Failed to create Uang Muka. Please try again.");
-        }
-    }, [submitError]);
-
-    // Di page.tsx - perbaiki handleCreateUangMuka
+    // Tunggu response API selesai sebelum redirect; jika gagal tetap di halaman form
     const handleCreateUangMuka = async (submitData: SubmitDataWithFile): Promise<void> => {
-        try {
-            
-
-            const result = await createUangMuka(submitData);
-
-            
-            toast.success("Uang Muka created successfully!");
+        const result = await createUangMuka(submitData);
+        if (result?.success !== false) {
             router.push("/admin-area/finance/prApprove");
-
-        } catch (error) {
-            console.error("❌ Error creating Uang Muka:", error);
-
-            if (error instanceof Error) {
-                toast.error(error.message || "Failed to create Uang Muka");
-            } else {
-                toast.error("An unexpected error occurred");
-            }
-
-            throw error;
         }
     };
 

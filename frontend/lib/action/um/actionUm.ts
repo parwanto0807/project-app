@@ -8,6 +8,7 @@ import {
   CairkanUangMukaData,
 } from "@/types/typesUm";
 import { format as formatDate } from "date-fns";
+import { ensureFreshToken } from "@/lib/http";
 interface SubmitDataWithFile {
   data: CreateUangMukaInput;
   file?: File;
@@ -118,6 +119,12 @@ export async function createUangMuka(
       formData.append("purchaseRequestId", data.purchaseRequestId);
     if (data.karyawanId) formData.append("karyawanId", data.karyawanId);
     if (data.spkId) formData.append("spkId", data.spkId);
+    if (data.accountPencairanId && data.accountPencairanId.trim() !== "") {
+      formData.append("accountPencairanId", data.accountPencairanId.trim());
+    }
+    if (data.salesOrderId && data.salesOrderId.trim() !== "") {
+      formData.append("salesOrderId", data.salesOrderId.trim());
+    }
 
     formData.append("tanggalPengajuan", formatDate(data.tanggalPengajuan, 'yyyy-MM-dd'));
     if (data.tanggalPencairan) {
@@ -135,6 +142,9 @@ export async function createUangMuka(
     // ⛔ tidak ada lagi upload file single
     // if (file) formData.append("buktiPencairan", file);
 
+    // Pastikan accessToken cookie segar sebelum submit
+    await ensureFreshToken();
+
     const response = await fetch(`${API_BASE_URL}/api/um/createUangMuka`, {
       method: "POST",
       credentials: "include",
@@ -142,8 +152,23 @@ export async function createUangMuka(
     });
 
     if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(JSON.stringify(errorData));
+      const errorData = await response.json().catch(() => null);
+      const cleanMessage =
+        errorData?.message ||
+        (typeof errorData?.error === "string" ? errorData.error : null) ||
+        `Gagal membuat Uang Muka (HTTP ${response.status})`;
+
+      const err = new Error(cleanMessage) as Error & {
+        code?: string;
+        validationErrors?: Array<{ field: string; message: string }>;
+      };
+      if (errorData?.code) {
+        err.code = errorData.code;
+      }
+      if (Array.isArray(errorData?.errors)) {
+        err.validationErrors = errorData.errors;
+      }
+      throw err;
     }
 
     return await response.json();

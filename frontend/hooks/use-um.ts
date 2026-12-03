@@ -116,13 +116,23 @@ export function useCreateUangMuka() {
       let message = "Terjadi kesalahan saat membuat Uang Muka.";
 
       if (unknownError instanceof Error) {
-        message = unknownError.message;
+        try {
+          const parsed = JSON.parse(unknownError.message);
+          message =
+            parsed?.message ||
+            (typeof parsed?.error === "string" ? parsed.error : null) ||
+            unknownError.message;
+        } catch {
+          message = unknownError.message || message;
+        }
+        (unknownError as Error & { __toastShown?: boolean }).__toastShown = true;
       } else if (typeof unknownError === "string") {
         try {
           const parsed = JSON.parse(unknownError);
-          if (typeof parsed.message === "string") {
-            message = parsed.message;
-          }
+          message =
+            parsed?.message ||
+            (typeof parsed?.error === "string" ? parsed.error : null) ||
+            unknownError;
         } catch {
           message = unknownError;
         }
@@ -137,7 +147,7 @@ export function useCreateUangMuka() {
           .response.data.message;
       }
 
-      toast.error(message);
+      toast.error(message, { duration: 6000 });
     },
   });
 }

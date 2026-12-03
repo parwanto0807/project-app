@@ -263,9 +263,24 @@ function PrVerifyPageContent() {
 
         try {
             if (status === "COMPLETED") {
-                toast.info("PR sudah di-approve. Mengarahkan ke proses pengajuan biaya...");
-                router.push(`/admin-area/finance/prApprove/create/${id}`);
-                return;
+                const targetPR = purchaseRequests.find((pr) => pr.id === id);
+                const hasExistingUM =
+                    Array.isArray(targetPR?.uangMuka) && targetPR.uangMuka.length > 0;
+                const umEligibleAmount = (targetPR?.details || []).reduce((sum, detail) => {
+                    const amount = Number(detail.estimasiTotalHarga || 0);
+                    if (targetPR?.spkId) {
+                        return detail.sourceProduct === "OPERATIONAL" ? sum + amount : sum;
+                    }
+                    return detail.sourceProduct !== "PENGAMBILAN_STOK" ? sum + amount : sum;
+                }, 0);
+
+                // Hanya arahkan ke form Pengajuan Uang Muka jika PR memang punya biaya UM & belum pernah diajukan
+                const needsUangMuka = !targetPR || (!hasExistingUM && umEligibleAmount > 0);
+                if (needsUangMuka) {
+                    toast.info("PR sudah di-approve. Mengarahkan ke proses pengajuan biaya...");
+                    router.push(`/admin-area/finance/prApprove/create/${id}`);
+                    return;
+                }
             }
 
             toastId = toast.loading(`Memproses perubahan status ke ${status}...`);

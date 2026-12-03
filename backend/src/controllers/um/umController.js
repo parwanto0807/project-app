@@ -16,6 +16,74 @@ import { updatePRRemainingBudget } from "../../utils/prParentChildHelpers.js";
 
 // const prisma = new PrismaClient();
 
+function safeUnlinkFiles(req) {
+  try {
+    if (Array.isArray(req.files)) {
+      req.files.forEach((f) => {
+        if (f?.path && fs.existsSync(f.path)) {
+          fs.unlinkSync(f.path);
+        }
+      });
+    }
+    if (req.file?.path && fs.existsSync(req.file.path)) {
+      fs.unlinkSync(req.file.path);
+    }
+  } catch (cleanupErr) {
+    console.error("Failed to cleanup uploaded files:", cleanupErr);
+  }
+}
+
+function handleAccountingOrBusinessError(error, res) {
+  const rawMessage = typeof error?.message === "string" ? error.message : "";
+
+  // 1. Accounting period CLOSED
+  const closedMatch = rawMessage.match(/Accounting period\s+(\S+)\s+is CLOSED/i);
+  if (closedMatch) {
+    const periodCode = closedMatch[1];
+    return res.status(400).json({
+      success: false,
+      code: "ACCOUNTING_PERIOD_CLOSED",
+      message: `Periode akuntansi ${periodCode} sudah ditutup (CLOSED). Silakan gunakan Tanggal Pencairan di periode aktif atau kosongkan agar otomatis memakai tanggal hari ini.`,
+      errors: [
+        {
+          field: "tanggalPencairan",
+          message: `Periode akuntansi ${periodCode} sudah ditutup (CLOSED). Pilih tanggal di periode aktif.`,
+        },
+      ],
+    });
+  }
+
+  // 2. Known accounting / business validation errors thrown inside transactions
+  const businessErrorPatterns = [
+    /Tidak ada periode akuntansi terbuka/i,
+    /Pemetaan akun sistem/i,
+    /System account/i,
+    /Akun sumber pencairan/i,
+    /Saldo tidak mencukupi/i,
+    /Tidak dapat mencairkan dana/i,
+    /Journal is not balanced/i,
+  ];
+
+  if (businessErrorPatterns.some((pattern) => pattern.test(rawMessage))) {
+    return res.status(400).json({
+      success: false,
+      code: "ACCOUNTING_VALIDATION_ERROR",
+      message: rawMessage,
+    });
+  }
+
+  // 3. Prisma unique constraint conflict (e.g., concurrent UM number generation)
+  if (error?.code === "P2002") {
+    return res.status(409).json({
+      success: false,
+      code: "DUPLICATE_RECORD",
+      message: "Terjadi bentrok nomor dokumen karena pengiriman bersamaan. Silakan coba submit ulang.",
+    });
+  }
+
+  return null;
+}
+
 export const uangMukaController = {
   async getAllUangMuka(req, res, next) {
     try {
@@ -331,7 +399,14 @@ export const uangMukaController = {
       } = validationResult.data;
 
       // Initialize accountPencairanId (will be auto-selected later if needed)
-      let accountPencairanId = accountPencairanIdInput;
+      let accountPencairanId =
+        typeof accountPencairanIdInput === "string" && accountPencairanIdInput.trim() !== ""
+          ? accountPencairanIdInput.trim()
+          : undefined;
+      const normalizedSalesOrderId =
+        typeof salesOrderId === "string" && salesOrderId.trim() !== ""
+          ? salesOrderId.trim()
+          : null;
 
       // -----------------------------
       // CEK RELASI
@@ -405,23 +480,67 @@ export const uangMukaController = {
         });
       }
 
-      // -----------------------------
-      // GENERATE NOMOR
-      // -----------------------------
-      const nomor = await generateUangMukaNumber();
-
       // ✅ FIX: Jika ada spkId, OTOMATIS set tanggalPencairan agar status = DISBURSED
       // Ini penting agar logic accounting jalan untuk PR proyek
       let finalTanggalPencairan = tanggalPencairan;
       if (spkId && !tanggalPencairan) {
         finalTanggalPencairan = new Date();
-        ;(() => {})(`🔧 [UM-FIX] Auto-setting tanggalPencairan for SPK-related UM: ${nomor}`);
+        ;(() => {})(`🔧 [UM-FIX] Auto-setting tanggalPencairan for SPK-related UM`);
       }
 
       // Set status to DISBURSED if spkId exists OR tanggalPencairan is provided
       const status = spkId || finalTanggalPencairan
         ? UangMukaStatus.DISBURSED
         : UangMukaStatus.PENDING;
+
+      // -----------------------------
+      // VALIDASI PERIODE AKUNTANSI (STANDAR VALIDITAS DATA)
+      // -----------------------------
+      if (status === UangMukaStatus.DISBURSED) {
+        const postingDate = finalTanggalPencairan ? new Date(finalTanggalPencairan) : new Date();
+        const targetPeriod = await prisma.accountingPeriod.findFirst({
+          where: {
+            startDate: { lte: postingDate },
+            endDate: { gte: postingDate },
+          },
+          select: {
+            id: true,
+            periodCode: true,
+            periodName: true,
+            isClosed: true,
+          },
+        });
+
+        if (targetPeriod?.isClosed) {
+          const latestOpenPeriod = await prisma.accountingPeriod.findFirst({
+            where: { isClosed: false },
+            orderBy: { startDate: "desc" },
+            select: { periodName: true, periodCode: true },
+          });
+
+          const openHint = latestOpenPeriod
+            ? `Periode aktif saat ini: ${latestOpenPeriod.periodName} (${latestOpenPeriod.periodCode}).`
+            : "Silakan buka periode akuntansi aktif terlebih dahulu.";
+
+          safeUnlinkFiles(req);
+          return res.status(400).json({
+            success: false,
+            code: "ACCOUNTING_PERIOD_CLOSED",
+            message: `Periode akuntansi ${targetPeriod.periodName} (${targetPeriod.periodCode}) sudah ditutup (CLOSED). ${openHint} Gunakan Tanggal Pencairan di periode aktif atau kosongkan agar otomatis memakai tanggal hari ini.`,
+            errors: [
+              {
+                field: "tanggalPencairan",
+                message: `Periode ${targetPeriod.periodName} sudah CLOSED. ${openHint}`,
+              },
+            ],
+          });
+        }
+      }
+
+      // -----------------------------
+      // GENERATE NOMOR
+      // -----------------------------
+      const nomor = await generateUangMukaNumber();
 
       ;(() => {})(`📋 [UM-STATUS] UM Status determined:`, {
         nomor,
@@ -452,7 +571,7 @@ export const uangMukaController = {
             nomorRekeningTujuan,
             namaEwalletTujuan,
             accountPencairanId: accountPencairanId || null,
-            salesOrderId: salesOrderId || null,
+            salesOrderId: normalizedSalesOrderId || (spkId ? spk?.salesOrderId || null : null),
           },
           include: {
             karyawan: { select: { id: true, namaLengkap: true } },
@@ -527,12 +646,12 @@ export const uangMukaController = {
                   systemAccountKey: "STAFF_ADVANCE",
                   debit: jumlah,
                   karyawanId: karyawanId,
-                  salesOrderId: salesOrderId || (spkId ? spk?.salesOrderId : null),
+                  salesOrderId: normalizedSalesOrderId || (spkId ? spk?.salesOrderId : null),
                 },
                 {
                   coaId: accountPencairanId,
                   credit: jumlah,
-                  salesOrderId: salesOrderId || (spkId ? spk?.salesOrderId : null),
+                  salesOrderId: normalizedSalesOrderId || (spkId ? spk?.salesOrderId : null),
                 },
               ],
               createdById: req.user?.id || "SYSTEM",
@@ -568,13 +687,13 @@ export const uangMukaController = {
                   debit: jumlah,
                   projectId: existingPR?.projectId || null,
                   spkId: spkId,
-                  salesOrderId: salesOrderId || (spkId ? spk?.salesOrderId : null),
+                  salesOrderId: normalizedSalesOrderId || (spkId ? spk?.salesOrderId : null),
                 },
                 {
                   systemAccountKey: "STAFF_ADVANCE",
                   credit: jumlah,
                   karyawanId: karyawanId,
-                  salesOrderId: salesOrderId || (spkId ? spk?.salesOrderId : null),
+                  salesOrderId: normalizedSalesOrderId || (spkId ? spk?.salesOrderId : null),
                 },
               ],
               createdById: req.user?.id || "SYSTEM",
@@ -700,8 +819,11 @@ export const uangMukaController = {
       });
     } catch (error) {
       // Hapus file jika terjadi error besar
-      if (req.files) req.files.forEach((f) => fs.unlinkSync(f.path));
-      if (req.file) fs.unlinkSync(req.file.path);
+      safeUnlinkFiles(req);
+
+      if (handleAccountingOrBusinessError(error, res)) {
+        return;
+      }
 
       next(error);
     }
@@ -1289,7 +1411,12 @@ export const uangMukaController = {
         data: result,
       });
     } catch (error) {
-      if (req.files) req.files.forEach((f) => fs.unlinkSync(f.path));
+      safeUnlinkFiles(req);
+
+      if (handleAccountingOrBusinessError(error, res)) {
+        return;
+      }
+
       next(error);
     }
   },

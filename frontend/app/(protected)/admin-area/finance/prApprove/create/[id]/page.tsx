@@ -17,7 +17,6 @@ import { useApprovedPurchaseRequests } from "@/hooks/use-pr";
 import { useEffect } from "react";
 import { AdminLoading } from "@/components/admin-loading";
 import { useCreateUangMuka } from "@/hooks/use-um";
-import { toast } from "sonner";
 import { CreateUangMukaInput } from "@/types/typesUm";
 import { PrCreateFormFrVerify } from "@/components/prApprove/createFormDataFrVerify";
 import { useSession } from "@/components/clientSessionProvider";
@@ -36,9 +35,8 @@ export default function PRCreatePageAdminApprove() {
     const { approvedPurchaseRequests, loading: prLoading } = useApprovedPurchaseRequests();
 
     const {
-        mutate: createUangMuka,
+        mutateAsync: createUangMuka,
         isPending: submitting,
-        error: submitError,
     } = useCreateUangMuka();
 
     // Redirect jika bukan admin atau super
@@ -48,51 +46,11 @@ export default function PRCreatePageAdminApprove() {
         }
     }, [user, userLoading, router]);
 
-    // Handle error submission
-    useEffect(() => {
-        if (submitError) {
-            console.error("Error creating Uang Muka:", submitError);
-            toast.error("Failed to create Uang Muka. Please try again.");
-        }
-    }, [submitError]);
-
-    // Di page.tsx - perbaiki handleCreateUangMuka
+    // Tunggu response API selesai sebelum redirect; jika gagal tetap di halaman form
     const handleCreateUangMuka = async (submitData: SubmitDataWithFile): Promise<void> => {
-        try {
-            
-
-            const result = await createUangMuka(submitData);
-
-            
-            // toast.success("Uang Muka berhasil dibuat!");
+        const result = await createUangMuka(submitData);
+        if (result?.success !== false) {
             router.push("/admin-area/logistic/prVerify");
-        } catch (unknownError) {
-            console.warn("⚠️ Gagal membuat Uang Muka:", unknownError);
-
-            let message = "Terjadi kesalahan saat membuat Uang Muka.";
-
-            // Gunakan type guard agar tetap aman dan tidak langgar eslint
-            if (unknownError instanceof Error) {
-                message = unknownError.message;
-            } else if (typeof unknownError === "string") {
-                try {
-                    const parsed = JSON.parse(unknownError);
-                    if (typeof parsed.message === "string") {
-                        message = parsed.message;
-                    }
-                } catch {
-                    message = unknownError;
-                }
-            } else if (
-                typeof unknownError === "object" &&
-                unknownError !== null &&
-                "response" in unknownError &&
-                typeof (unknownError as { response?: { data?: { message?: string } } }).response?.data?.message === "string"
-            ) {
-                message = (unknownError as { response: { data: { message: string } } }).response.data.message;
-            }
-
-            toast.error(message);
         }
     };
 
