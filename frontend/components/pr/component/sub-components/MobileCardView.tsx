@@ -1,22 +1,17 @@
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PurchaseRequestWithRelations } from "@/types/pr";
-import { MobileCardSkeleton } from "@/components/ui/mobileCardSkeleton";
 import { MobileEmptyState } from "@/components/ui/mobileEmptyState";
-import { STATUS_CONFIG } from "../constants";
-import { formatCurrency, formatDate, formatDateTime } from "../utils";
+import { formatDate, cleanNumber } from "../utils";
 import {
   FileText,
   Building,
-  User,
-  Calendar,
-  Clock,
   ChevronDown,
   ChevronRight,
   Edit,
   Trash2,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 interface MobileCardViewProps {
   purchaseRequests: PurchaseRequestWithRelations[];
@@ -31,6 +26,48 @@ interface MobileCardViewProps {
   onDelete: (id: string) => void;
 }
 
+const statusMap: Record<
+  string,
+  { label: string; className: string; dotColor: string }
+> = {
+  DRAFT: {
+    label: "Draft",
+    className: "bg-slate-100 text-slate-700 border-slate-200",
+    dotColor: "bg-slate-400",
+  },
+  REVISION_NEEDED: {
+    label: "Revision",
+    className: "bg-amber-50 text-amber-700 border-amber-200",
+    dotColor: "bg-amber-500",
+  },
+  SUBMITTED: {
+    label: "Submitted",
+    className: "bg-blue-50 text-blue-700 border-blue-200",
+    dotColor: "bg-blue-500",
+  },
+  APPROVED: {
+    label: "Approved",
+    className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dotColor: "bg-emerald-500",
+  },
+  REJECTED: {
+    label: "Rejected",
+    className: "bg-rose-50 text-rose-700 border-rose-200",
+    dotColor: "bg-rose-500",
+  },
+  COMPLETED: {
+    label: "Completed",
+    className: "bg-purple-50 text-purple-700 border-purple-200",
+    dotColor: "bg-purple-500",
+  },
+};
+
+const formatIDR = (amount: number) =>
+  `Rp ${new Intl.NumberFormat("id-ID", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(amount || 0)}`;
+
 export function MobileCardView({
   purchaseRequests,
   isLoading,
@@ -44,7 +81,20 @@ export function MobileCardView({
   onDelete,
 }: MobileCardViewProps) {
   if (isLoading) {
-    return <MobileCardSkeleton />;
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 font-sans">
+        {[...Array(4)].map((_, i) => (
+          <div
+            key={i}
+            className="border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 bg-white dark:bg-slate-900 space-y-2"
+          >
+            <Skeleton className="h-3.5 w-32" />
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-2/3" />
+          </div>
+        ))}
+      </div>
+    );
   }
 
   if (purchaseRequests.length === 0) {
@@ -52,198 +102,141 @@ export function MobileCardView({
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 font-sans">
       {purchaseRequests.map((pr) => {
         const isExpanded = expandedRows.has(pr.id);
-        const totalAmount = pr.details?.reduce(
-          (sum, detail) => sum + Number(detail.estimasiTotalHarga || 0),
-          0
-        ) || 0;
+        const totalAmount =
+          pr.details?.reduce(
+            (sum, detail) => sum + cleanNumber(detail.estimasiTotalHarga),
+            0
+          ) || 0;
+        const statusCfg = statusMap[pr.status] || statusMap.DRAFT;
+        const canModify =
+          (role === "admin" || role === "pic" || role === "super") &&
+          (pr.status === "DRAFT" || pr.status === "REVISION_NEEDED");
 
         return (
-          <Card key={pr.id} className="hover:shadow-md transition-shadow h-full flex flex-col">
-            <CardContent className="p-3 space-y-2 flex-1 flex flex-col">
-              {/* Header */}
-              <div className="flex justify-between items-start gap-2">
-                <div className="flex items-center gap-1 flex-1 min-w-0">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-5 w-5 p-0 flex-shrink-0"
-                    onClick={() => onToggleRowExpansion(pr.id)}
+          <div
+            key={pr.id}
+            className="border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-3 flex flex-col gap-2 shadow-2xs"
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => onToggleRowExpansion(pr.id)}
+                  className="mt-0.5 text-slate-400 hover:text-slate-700 shrink-0"
+                >
+                  {isExpanded ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <div className="min-w-0">
+                  <p className="font-mono font-bold text-xs text-slate-900 dark:text-white truncate">
+                    {pr.nomorPr}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {formatDate(pr.tanggalPr)}
+                    {pr.spk?.spkNumber ? ` • ${pr.spk.spkNumber}` : " • PR Umum"}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold shrink-0",
+                  statusCfg.className
+                )}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${statusCfg.dotColor}`} />
+                {statusCfg.label}
+              </span>
+            </div>
+
+            {/* Project & Admin */}
+            <div className="space-y-0.5 pb-2 border-b border-slate-100 dark:border-slate-800">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 line-clamp-1">
+                <Building className="inline h-3 w-3 mr-1 text-emerald-600" />
+                {pr.project?.name || pr.keterangan || "Purchase Request Umum"}
+              </p>
+              <p className="text-[11px] text-slate-500 line-clamp-1">
+                Admin: {pr.karyawan?.namaLengkap || "-"}
+                {pr.requestedBy?.namaLengkap
+                  ? ` • Req: ${pr.requestedBy.namaLengkap}`
+                  : ""}
+              </p>
+            </div>
+
+            {/* Amount */}
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[11px] text-slate-500">
+                {pr.details?.length || 0} item
+              </span>
+              <span className="font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                {formatIDR(totalAmount)}
+              </span>
+            </div>
+
+            {/* Expanded Items */}
+            {isExpanded && (
+              <div className="border-t border-slate-100 dark:border-slate-800 pt-2 space-y-1">
+                {pr.details?.map((detail, idx) => (
+                  <div
+                    key={detail.id || idx}
+                    className="flex justify-between items-center text-[11px] text-slate-600 dark:text-slate-300"
                   >
-                    {isExpanded ? (
-                      <ChevronDown className="h-3 w-3" />
-                    ) : (
-                      <ChevronRight className="h-3 w-3" />
-                    )}
-                  </Button>
-                  <div className="flex items-center gap-1 min-w-0 flex-1">
-                    <FileText className="h-3 w-3 text-blue-500 flex-shrink-0" />
-                    <span className="font-semibold text-sm truncate">
-                      {pr.nomorPr}
+                    <span className="truncate flex-1 pr-2">
+                      {detail.jumlah} {detail.satuan} ×{" "}
+                      {detail.product?.name || detail.catatanItem || "Item"}
+                    </span>
+                    <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-200 shrink-0">
+                      {formatIDR(cleanNumber(detail.estimasiTotalHarga))}
                     </span>
                   </div>
-                </div>
-                <Badge
-                  variant="outline"
-                  className={`${STATUS_CONFIG[pr.status].color} border font-medium text-xs px-1 py-0 uppercase flex-shrink-0`}
-                >
-                  {STATUS_CONFIG[pr.status].label}
-                </Badge>
+                ))}
               </div>
+            )}
 
-              {/* Project and SPK - Compact */}
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="space-y-1">
-                  <p className="font-medium text-muted-foreground">Project</p>
-                  <div className="flex items-center gap-1">
-                    <Building className="h-3 w-3 text-green-500 flex-shrink-0" />
-                    <span className="text-wrap text-xs break-words">
-                      {pr.project?.name || pr.projectId}
-                    </span>
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <p className="font-medium text-muted-foreground">SPK</p>
-                  <div className="text-xs truncate">
-                    {pr.spk?.spkNumber || pr.spkId}
-                  </div>
-                </div>
-              </div>
-
-              {/* Requester and Date - Compact */}
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="space-y-1">
-                  <p className="font-medium text-muted-foreground">Requested By</p>
-                  <div className="flex items-center gap-1 min-w-0">
-                    <User className="h-3 w-3 text-purple-500 flex-shrink-0" />
-                    <span className="truncate text-xs">
-                      {pr.karyawan?.namaLengkap || pr.karyawanId}
-                    </span>
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <p className="font-medium text-muted-foreground">Date</p>
-                  <div className="flex items-center gap-1">
-                    <Calendar className="h-3 w-3 text-orange-500 flex-shrink-0" />
-                    <span className="text-xs">{formatDate(pr.tanggalPr)}</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Clock className="h-3 w-3 text-gray-500 flex-shrink-0" />
-                    <span className="text-xs text-muted-foreground">Input:</span>
-                    <span className="text-xs">{formatDateTime(pr.createdAt)}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Amount - use mt-auto to push to bottom if needed, but not strictly required if using grid */}
-              <div className="text-xs">
-                <p className="font-medium text-muted-foreground">Total Amount</p>
-                <p className="font-semibold text-sm">
-                  {formatCurrency(totalAmount)}
-                </p>
-              </div>
-
-              {/* Expanded Details */}
-              {isExpanded && (
-                <div className="border-t pt-2 space-y-2 mt-auto">
-                  <div>
-                    <h4 className="font-semibold mb-1 text-xs">Description</h4>
-                    <p className="text-xs text-wrap break-words">{pr.nomorPr || '-'}</p>
-                  </div>
-                  <div>
-                    <h4 className="font-semibold mb-1 text-xs">Items ({pr.details?.length || 0})</h4>
-                    <div className="space-y-1 max-h-32 overflow-y-auto">
-                      {pr.details?.map((detail, index) => (
-                        <div key={detail.id} className="flex justify-between text-xs border-b pb-1">
-                          <div className="flex-1 min-w-0 pr-2">
-                            <span className="font-medium truncate block">
-                              {index + 1}. {detail.catatanItem}
-                            </span>
-                            <div className="text-muted-foreground text-xs">
-                              Qty: {detail.jumlah} {detail.satuan}
-                            </div>
-                          </div>
-                          <div className="text-right flex-shrink-0">
-                            <div className="text-xs">{formatCurrency(detail.estimasiHargaSatuan)}</div>
-                            <div className="text-muted-foreground text-xs">
-                              Total: {formatCurrency(detail.estimasiTotalHarga)}
-                            </div>
-                          </div>
-                        </div>
-                      )) || <div className="text-xs text-muted-foreground">No items</div>}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Spacer to push actions to bottom */}
-              <div className="flex-grow" />
-
-              {/* Actions - Compact */}
-              <div className="flex justify-end gap-1 pt-2 border-t mt-auto">
-                <Button
-                  onClick={() => onViewPdf(pr)}
-                  variant="outline"
-                  className="flex items-center gap-1 text-red-600 hover:text-red-800 border px-2 py-1 rounded text-xs h-8"
-                >
-                  <PdfIcon className="w-3 h-3" />
-                  PDF
-                </Button>
-                {role === "admin" && (
+            {/* Actions */}
+            <div className="mt-auto pt-2 flex items-center justify-end gap-1.5 border-t border-slate-100 dark:border-slate-800">
+              <Button
+                onClick={() => onViewPdf(pr)}
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-[11px] rounded-md text-rose-600 gap-1"
+              >
+                <FileText className="h-3 w-3" />
+                PDF
+              </Button>
+              {canModify && (
+                <>
                   <Button
                     variant="outline"
-                    size="sm"
+                    size="icon"
                     onClick={() => onEdit(pr)}
-                    disabled={!(pr.status === "DRAFT" || pr.status === "REVISION_NEEDED")}
-                    className="h-8 w-8 p-0 text-green-600 hover:text-green-700 hover:bg-green-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                    title="Edit"
+                    className="h-7 w-7 rounded-md text-emerald-700 border-emerald-200 bg-emerald-50/70"
+                    title="Edit PR"
                   >
-                    <Edit className="h-4 w-4" />
+                    <Edit className="h-3.5 w-3.5" />
                   </Button>
-                )}
-
-                {role === "admin" && (
                   <Button
                     variant="outline"
-                    size="sm"
+                    size="icon"
                     onClick={() => onDelete(pr.id)}
-                    disabled={isDeleting || !(pr.status === "DRAFT" || pr.status === "REVISION_NEEDED")}
-                    className="h-8 w-8 p-0 text-red-600 hover:text-red-700 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                    title="Delete"
+                    disabled={isDeleting}
+                    className="h-7 w-7 rounded-md text-rose-600 border-rose-200 bg-rose-50/70 disabled:opacity-50"
+                    title="Hapus PR"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-3.5 w-3.5" />
                   </Button>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+                </>
+              )}
+            </div>
+          </div>
         );
       })}
     </div>
   );
 }
-
-// PDF Icon component for mobile
-const PdfIcon = (props: React.SVGProps<SVGSVGElement>) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="currentColor"
-    viewBox="0 0 24 24"
-    {...props}
-  >
-    <path d="M6 2a2 2 0 0 0-2 2v16c0 1.103.897 2 2 2h12a2 2 0 0 0 2-2V8l-6-6H6z" />
-    <path fill="#fff" d="M14 2v6h6" />
-    <text
-      x="7"
-      y="18"
-      fill="red"
-      fontSize="6"
-      fontWeight="bold"
-      fontFamily="Arial, sans-serif"
-    >
-      PDF
-    </text>
-  </svg>
-);

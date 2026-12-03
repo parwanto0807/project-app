@@ -251,18 +251,16 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
   let token = getAccessToken();
 
-  // Dev-mode fallback token dari cookie
-  if (
-    !token &&
-    typeof window !== "undefined" &&
-    process.env.NODE_ENV === "development"
-  ) {
+  // Fallback token dari cookie readable (berlaku di dev & production)
+  if (!token && typeof window !== "undefined") {
     const cookies = document.cookie.split("; ");
-    const accessTokenCookie = cookies.find((row) =>
-      row.startsWith("accessToken=")
-    );
-    const cookieValue = accessTokenCookie
-      ? accessTokenCookie.split("=")[1]
+    const readableCookie =
+      cookies.find((row) => row.startsWith("accessTokenReadable=")) ||
+      (process.env.NODE_ENV === "development"
+        ? cookies.find((row) => row.startsWith("accessToken="))
+        : undefined);
+    const cookieValue = readableCookie
+      ? readableCookie.slice(readableCookie.indexOf("=") + 1)
       : null;
 
     // Validasi token cookie

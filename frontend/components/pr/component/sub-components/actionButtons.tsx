@@ -1,7 +1,12 @@
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { PurchaseRequestWithRelations } from "@/types/pr";
-import { Edit, Trash2, Eye, DockIcon } from "lucide-react";
-import { PdfIcon } from "./pdfIcon";
+import { Edit, Trash2, Eye, FileText, ReceiptText } from "lucide-react";
 
 interface ActionButtonsProps {
   pr: PurchaseRequestWithRelations;
@@ -26,71 +31,120 @@ export function ActionButtons({
   onDelete,
   hideLpp = false,
 }: ActionButtonsProps) {
+  const canEdit =
+    (role === "admin" || role === "pic" || role === "super") &&
+    (pr.status === "DRAFT" || pr.status === "REVISION_NEEDED");
+  const canDelete =
+    (role === "admin" || role === "pic" || role === "super") &&
+    (pr.status === "DRAFT" || pr.status === "REVISION_NEEDED");
 
-  const canEdit = (role === "admin" || role === "pic") &&
-    (pr.status === "DRAFT" || pr.status === "REVISION_NEEDED");
-  const canDelete = (role === "admin" || role === "pic") &&
-    (pr.status === "DRAFT" || pr.status === "REVISION_NEEDED");
+  const hasLppDetails =
+    (pr.uangMuka?.flatMap(
+      (um) => um.pertanggungjawaban?.flatMap((pj) => pj.details ?? []) ?? []
+    )?.length ?? 0) > 0;
 
   return (
-    <div className="flex justify-end gap-2">
-      <div className="flex flex-col gap-1">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onViewDetail}
-          className="flex items-center gap-1 text-red-600 hover:text-red-800 border px-2 py-1 cursor-pointer rounded-xl text-sm bg-slate-300 dark:bg-slate-300 hover:bg-white dark:hover:bg-white w-32 h-8 justify-start"
-        >
-          <Eye className="w-5 h-5" />
-          Detail
-        </Button>
+    <div className="flex items-center justify-end gap-1">
+      {!hideLpp && (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span>
+                <Button
+                  size="sm"
+                  variant={pr.status === "COMPLETED" ? "default" : "outline"}
+                  onClick={onCreateLpp}
+                  disabled={pr.status !== "COMPLETED"}
+                  className={
+                    pr.status === "COMPLETED"
+                      ? "h-7 px-2 text-[11px] font-semibold rounded-md bg-emerald-600 hover:bg-emerald-700 text-white shadow-none cursor-pointer gap-1"
+                      : "h-7 px-2 text-[11px] font-medium rounded-md border-slate-200 text-slate-400 cursor-not-allowed gap-1"
+                  }
+                >
+                  <ReceiptText className="h-3 w-3" />
+                  {hasLppDetails ? "Edit LPP" : "LPP"}
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className="text-xs">
+              {pr.status === "COMPLETED"
+                ? hasLppDetails
+                  ? "Lihat / Edit Pertanggungjawaban (LPP)"
+                  : "Buat Pertanggungjawaban (LPP)"
+                : "LPP hanya dapat dibuat setelah PR Completed"}
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
 
-        <Button
-          onClick={onViewPdf}
-          className="flex items-center gap-1 text-red-600 hover:text-red-800 border px-2 py-1 cursor-pointer rounded-xl text-sm bg-slate-300 hover:bg-white w-32 h-8 justify-start"
-        >
-          <PdfIcon className="w-5 h-5" />
-          Preview Pdf
-        </Button>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={onViewDetail}
+              className="h-7 w-7 rounded-md border-slate-200 dark:border-slate-700 text-slate-600 hover:text-blue-600 cursor-pointer"
+            >
+              <Eye className="h-3.5 w-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent className="text-xs">Detail PR</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
 
-        {!hideLpp && (
-          <Button
-            onClick={onCreateLpp}
-            disabled={pr.status !== "COMPLETED"}
-            className="flex items-center gap-1 text-red-600 hover:text-red-800 border px-2 py-1 cursor-pointer rounded-xl text-sm bg-slate-300 hover:bg-white w-32 h-8 justify-start"
-          >
-            <DockIcon className="w-5 h-5" />
-            Create LPP
-          </Button>
-        )}
-      </div>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={onViewPdf}
+              className="h-7 w-7 rounded-md border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+            >
+              <FileText className="h-3.5 w-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent className="text-xs">Preview PDF</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
 
-      <div className="flex flex-col gap-1">
-        {canEdit && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onEdit}
-            className="flex items-center gap-1 text-green-600 hover:text-green-700 hover:bg-green-50 w-24 h-8 justify-start px-2 cursor-pointer rounded-xl"
-          >
-            <Edit className="h-4 w-4" />
-            Edit
-          </Button>
-        )}
+      {canEdit && (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={onEdit}
+                className="h-7 w-7 rounded-md border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+              >
+                <Edit className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent className="text-xs">Edit PR</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
 
-        {canDelete && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onDelete}
-            disabled={isDeleting}
-            className="flex items-center gap-1 text-red-600 hover:text-red-700 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed w-24 h-8 justify-start px-2 cursor-pointer rounded-xl"
-          >
-            <Trash2 className="h-4 w-4" />
-            Delete
-          </Button>
-        )}
-      </div>
+      {canDelete && (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={onDelete}
+                disabled={isDeleting}
+                className="h-7 w-7 rounded-md border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent className="text-xs">Hapus PR</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
     </div>
   );
 }

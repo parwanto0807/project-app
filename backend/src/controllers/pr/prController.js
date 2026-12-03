@@ -904,7 +904,8 @@ export class PurchaseRequestController {
   async updatePurchaseRequestStatus(req, res) {
     try {
       const { id } = idParamSchema.parse(req.params);
-      const { status, catatan, warehouseAllocations } = req.body; // Manual extraction for extra fields
+      const { status, warehouseAllocations } = req.body; // Manual extraction for extra fields
+      const catatan = req.body.catatan ?? req.body.remarks;
 
       // Validate status using schema manually or extend schema
       const statusValidation = updateStatusSchema.safeParse({ status, catatan });

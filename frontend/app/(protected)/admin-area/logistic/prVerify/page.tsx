@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
     Breadcrumb,
@@ -12,30 +12,80 @@ import {
     BreadcrumbPage,
     BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { Badge } from "@/components/ui/badge";
 import { AdminLayout } from "@/components/admin-panel/admin-layout";
 import { LayoutProps } from "@/types/layout";
 import { PurchaseRequestVerifyTable } from "@/components/prVerify/tableData";
 import { usePurchaseRequest } from "@/hooks/use-pr";
 import { AdminLoading } from "@/components/admin-loading";
 import { PurchaseRequestFilters, PurchaseRequest, PaginationInfo } from "@/types/pr";
+import { useSession } from "@/components/clientSessionProvider";
+import { ensureFreshToken } from "@/lib/http";
 
 const STORAGE_KEY = "prVerify_filters";
+const VALID_STATUSES = new Set([
+    "DRAFT",
+    "REVISION_NEEDED",
+    "SUBMITTED",
+    "APPROVED",
+    "REJECTED",
+    "COMPLETED",
+]);
 
-function loadFilters(): PurchaseRequestFilters {
-    if (typeof window === "undefined") {
-        return { status: "SUBMITTED", page: 1, limit: 50 };
+function parseInitialFilters(searchParams: URLSearchParams): PurchaseRequestFilters {
+    const hasUrlFilter =
+        searchParams.has("status") ||
+        searchParams.has("search") ||
+        searchParams.has("projectId") ||
+        searchParams.has("dateFrom") ||
+        searchParams.has("dateTo") ||
+        searchParams.has("page") ||
+        searchParams.has("limit");
+
+    if (hasUrlFilter) {
+        const rawStatus = searchParams.get("status");
+        const status =
+            rawStatus === "ALL"
+                ? undefined
+                : rawStatus && VALID_STATUSES.has(rawStatus)
+                    ? (rawStatus as PurchaseRequestFilters["status"])
+                    : "SUBMITTED";
+        const dateFromStr = searchParams.get("dateFrom");
+        const dateToStr = searchParams.get("dateTo");
+        const parsedPage = Number(searchParams.get("page"));
+        const parsedLimit = Number(searchParams.get("limit"));
+
+        return {
+            status,
+            projectId: searchParams.get("projectId") || undefined,
+            dateFrom: dateFromStr ? new Date(dateFromStr) : undefined,
+            dateTo: dateToStr ? new Date(dateToStr) : undefined,
+            search: searchParams.get("search") || "",
+            page: Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1,
+            limit: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 50,
+        };
     }
-    try {
-        const saved = sessionStorage.getItem(STORAGE_KEY);
-        if (saved) {
-            const parsed = JSON.parse(saved);
-            if (parsed.dateFrom) parsed.dateFrom = new Date(parsed.dateFrom);
-            if (parsed.dateTo) parsed.dateTo = new Date(parsed.dateTo);
-            return parsed;
-        }
-    } catch {}
-    return { status: "SUBMITTED", page: 1, limit: 50 };
+
+    if (typeof window !== "undefined") {
+        try {
+            const saved = sessionStorage.getItem(STORAGE_KEY);
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                if (parsed.dateFrom) parsed.dateFrom = new Date(parsed.dateFrom);
+                if (parsed.dateTo) parsed.dateTo = new Date(parsed.dateTo);
+                return {
+                    status: parsed.status ?? "SUBMITTED",
+                    projectId: parsed.projectId || undefined,
+                    dateFrom: parsed.dateFrom,
+                    dateTo: parsed.dateTo,
+                    search: parsed.search || "",
+                    page: parsed.page || 1,
+                    limit: parsed.limit || 50,
+                };
+            }
+        } catch {}
+    }
+
+    return { status: "SUBMITTED", page: 1, limit: 50, search: "" };
 }
 
 function saveFilters(f: PurchaseRequestFilters) {
@@ -47,31 +97,54 @@ function saveFilters(f: PurchaseRequestFilters) {
 function PrVerifyPageContent() {
     const pathname = usePathname();
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const { user, isLoading: userLoading } = useSession();
 
-    const [filters, setFilters] = useState<PurchaseRequestFilters>(loadFilters);
+    const [filters, setFilters] = useState<PurchaseRequestFilters>(() =>
+        parseInitialFilters(searchParams)
+    );
+    const [isInitialLoad, setIsInitialLoad] = useState(true);
+    const [isFetching, setIsFetching] = useState(false);
 
-    const setFiltersAndPersist = useCallback((updater: PurchaseRequestFilters | ((prev: PurchaseRequestFilters) => PurchaseRequestFilters)) => {
-        setFilters(prev => {
-            const next = typeof updater === "function" ? updater(prev) : updater;
-            saveFilters(next);
-            return next;
-        });
-    }, []);
+    const setFiltersAndPersist = useCallback(
+        (
+            updater:
+                | PurchaseRequestFilters
+                | ((prev: PurchaseRequestFilters) => PurchaseRequestFilters)
+        ) => {
+            setFilters((prev) => {
+                const next = typeof updater === "function" ? updater(prev) : updater;
+                saveFilters(next);
+                return next;
+            });
+        },
+        []
+    );
 
+    // Sync URL query params with active filters
     useEffect(() => {
         const params = new URLSearchParams();
-        if (filters.status) params.set("status", filters.status);
+        if (filters.status) {
+            params.set("status", filters.status);
+        } else {
+            params.set("status", "ALL");
+        }
         if (filters.projectId) params.set("projectId", filters.projectId);
         if (filters.dateFrom) params.set("dateFrom", filters.dateFrom.toISOString().split("T")[0]);
         if (filters.dateTo) params.set("dateTo", filters.dateTo.toISOString().split("T")[0]);
-        params.set("page", String(filters.page));
-        params.set("limit", String(filters.limit));
+        params.set("page", String(filters.page || 1));
+        params.set("limit", String(filters.limit || 50));
         if (filters.search) params.set("search", filters.search);
         const qs = params.toString();
         window.history.replaceState(null, "", `${pathname}${qs ? `?${qs}` : ""}`);
     }, [filters, pathname]);
 
-    const userRole = "admin";
+    // Allow both admin & super role
+    useEffect(() => {
+        if (!userLoading && user && user.role !== "admin" && user.role !== "super") {
+            router.replace("/unauthorized");
+        }
+    }, [user, userLoading, router]);
 
     const {
         purchaseRequests,
@@ -80,48 +153,80 @@ function PrVerifyPageContent() {
         error,
         fetchAllPurchaseRequests,
         deletePurchaseRequest,
-        updatePurchaseRequestStatus
+        updatePurchaseRequestStatus,
     } = usePurchaseRequest();
 
+    const loadData = useCallback(
+        async (targetFilters: PurchaseRequestFilters) => {
+            setIsFetching(true);
+            try {
+                await ensureFreshToken();
+                await fetchAllPurchaseRequests(targetFilters);
+            } finally {
+                setIsFetching(false);
+                setIsInitialLoad(false);
+            }
+        },
+        [fetchAllPurchaseRequests]
+    );
+
     useEffect(() => {
-        fetchAllPurchaseRequests(filters);
-    }, [filters, fetchAllPurchaseRequests]);
+        loadData(filters);
+    }, [filters, loadData]);
 
     const filteredRequests = purchaseRequests || [];
 
+    const handleRefresh = useCallback(() => {
+        loadData(filters);
+    }, [filters, loadData]);
 
-    // Redirect jika bukan admin
-    useEffect(() => {
-        if (userRole !== "admin") {
-            router.push("/unauthorized");
-        }
-    }, [userRole, router]);
+    const handlePageChange = useCallback(
+        (page: number) => {
+            setFiltersAndPersist((prev) => ({ ...prev, page }));
+        },
+        [setFiltersAndPersist]
+    );
 
-    const handlePageChange = (page: number) => {
-        setFiltersAndPersist(prev => ({ ...prev, page }));
-    };
+    const handleLimitChange = useCallback(
+        (limit: number) => {
+            setFiltersAndPersist((prev) => ({ ...prev, limit, page: 1 }));
+        },
+        [setFiltersAndPersist]
+    );
 
-    const handleLimitChange = (limit: number) => {
-        setFiltersAndPersist(prev => ({ ...prev, limit, page: 1 }));
-    };
+    const handleSearchChange = useCallback(
+        (search: string) => {
+            setFiltersAndPersist((prev) => ({ ...prev, search, page: 1 }));
+        },
+        [setFiltersAndPersist]
+    );
 
-    const handleSearchChange = (search: string) => {
-        setFiltersAndPersist(prev => ({ ...prev, search, page: 1 }));
-    };
+    const handleStatusFilterChange = useCallback(
+        (status: PurchaseRequestFilters["status"]) => {
+            setFiltersAndPersist((prev) => ({ ...prev, status, page: 1 }));
+        },
+        [setFiltersAndPersist]
+    );
 
-    const handleStatusFilterChange = (status: PurchaseRequestFilters['status']) => {
-        setFiltersAndPersist(prev => ({ ...prev, status, page: 1 }));
-    };
+    const handleProjectFilterChange = useCallback(
+        (projectId: string) => {
+            setFiltersAndPersist((prev) => ({
+                ...prev,
+                projectId: projectId === "ALL" ? undefined : projectId,
+                page: 1,
+            }));
+        },
+        [setFiltersAndPersist]
+    );
 
-    const handleProjectFilterChange = (projectId: string) => {
-        setFiltersAndPersist(prev => ({ ...prev, projectId, page: 1 }));
-    };
+    const handleDateFilterChange = useCallback(
+        (dateFrom?: Date, dateTo?: Date) => {
+            setFiltersAndPersist((prev) => ({ ...prev, dateFrom, dateTo, page: 1 }));
+        },
+        [setFiltersAndPersist]
+    );
 
-    const handleDateFilterChange = (dateFrom?: Date, dateTo?: Date) => {
-        setFiltersAndPersist(prev => ({ ...prev, dateFrom, dateTo, page: 1 }));
-    };
-
-    const handleClearFilters = () => {
+    const handleClearFilters = useCallback(() => {
         setFiltersAndPersist({
             status: "SUBMITTED",
             projectId: undefined,
@@ -131,55 +236,61 @@ function PrVerifyPageContent() {
             limit: 50,
             search: "",
         });
-    };
+    }, [setFiltersAndPersist]);
 
     const handleDelete = async (id: string) => {
-        if (window.confirm("Are you sure you want to delete this purchase request?")) {
+        if (window.confirm("Apakah Anda yakin ingin menghapus Purchase Request ini?")) {
             try {
+                await ensureFreshToken();
                 await deletePurchaseRequest(id);
-                toast.success("Purchase request deleted successfully");
-                // Refresh data setelah delete
-                fetchAllPurchaseRequests(filters);
-            } catch (error) {
-                console.error("Failed to delete purchase request:", error);
-                toast.error("Failed to delete purchase request");
+                toast.success("Purchase request berhasil dihapus");
+                loadData(filters);
+            } catch (err) {
+                console.error("Failed to delete purchase request:", err);
+                toast.error("Gagal menghapus purchase request");
             }
         }
     };
 
-    // Handle status update - disesuaikan dengan signature fungsi yang ada
-    const handleStatusUpdate = async (id: string, status: PurchaseRequest['status'], catatan?: string, warehouseAllocations?: Record<string, any[]>) => {
+    // Handle status update dengan ensureFreshToken() agar Server Action tidak 401 saat token expired
+    const handleStatusUpdate = async (
+        id: string,
+        status: PurchaseRequest["status"],
+        catatan?: string,
+        warehouseAllocations?: Record<string, any[]>
+    ) => {
         let toastId: string | number | undefined;
 
         try {
-            // Cek jika status sudah COMPLETE
             if (status === "COMPLETED") {
-                // Bisa tampilkan toast kalau mau
-                toast.info(`PR Sudah di Approval. Mengarahkan ke Proses pengajuan biaya...`);
-
-                // Redirect ke halaman create dengan id
+                toast.info("PR sudah di-approve. Mengarahkan ke proses pengajuan biaya...");
                 router.push(`/admin-area/finance/prApprove/create/${id}`);
-                return; // hentikan fungsi agar tidak lanjut update
+                return;
             }
 
-            // Tampilkan loading toast
-            toastId = toast.loading(`Updating status to ${status}...`);
+            toastId = toast.loading(`Memproses perubahan status ke ${status}...`);
 
-            // Jalankan update status hanya jika bukan COMPLETE
+            // Pastikan cookie accessToken segar sebelum Server Action berjalan
+            const tokenOk = await ensureFreshToken();
+            if (!tokenOk) {
+                toast.error("Sesi login Anda telah habis. Silakan login ulang.", {
+                    id: toastId,
+                    duration: 5000,
+                });
+                return;
+            }
+
             const result = await updatePurchaseRequestStatus(id, {
                 status,
                 remarks: catatan,
-                warehouseAllocations
+                warehouseAllocations,
             });
 
-            // Update toast menjadi success
-            toast.success(`Purchase request status updated to ${status}`, {
-                id: toastId
+            toast.success(`Status Purchase Request berhasil diubah ke ${status}`, {
+                id: toastId,
             });
 
-            // Check if PO was auto-created (only for APPROVED status)
-            if (status === 'APPROVED' && result) {
-                // Type assertion to access custom properties
+            if (status === "APPROVED" && result) {
                 const resultWithPO = result as PurchaseRequest & {
                     autoCreatedPO?: {
                         id: string;
@@ -196,94 +307,79 @@ function PrVerifyPageContent() {
                 };
 
                 if (resultWithPO.autoCreatedPO) {
-                    // Check if multiple POs were created
                     if (resultWithPO.autoCreatedPO.multiple && resultWithPO.autoCreatedPO.pos) {
-                        // Multiple POs created
-                        const poNumbers = resultWithPO.autoCreatedPO.pos.map(po => po.poNumber).join(', ');
+                        const poNumbers = resultWithPO.autoCreatedPO.pos
+                            .map((po) => po.poNumber)
+                            .join(", ");
                         toast.success(
-                            `✅ ${resultWithPO.autoCreatedPO.pos.length} Purchase Orders created automatically: ${poNumbers}`,
-                            {
-                                duration: 6000,
-                            }
+                            `${resultWithPO.autoCreatedPO.pos.length} Purchase Order dibuat otomatis: ${poNumbers}`,
+                            { duration: 6000 }
                         );
                     } else {
-                        // Single PO created
                         toast.success(
-                            `✅ ${resultWithPO.autoCreatedPO.message}: ${resultWithPO.autoCreatedPO.poNumber}`,
-                            {
-                                duration: 5000,
-                            }
+                            `${resultWithPO.autoCreatedPO.message}: ${resultWithPO.autoCreatedPO.poNumber}`,
+                            { duration: 5000 }
                         );
                     }
                 } else if (resultWithPO.poCreationWarning) {
-                    // PO creation failed but PR was still approved
-                    toast.warning(
-                        `⚠️ ${resultWithPO.poCreationWarning.message}`,
-                        {
-                            duration: 6000,
-                            description: resultWithPO.poCreationWarning.error
-                        }
-                    );
+                    toast.warning(resultWithPO.poCreationWarning.message, {
+                        duration: 6000,
+                        description: resultWithPO.poCreationWarning.error,
+                    });
                 }
             }
 
-            // Refresh data setelah update status
-            fetchAllPurchaseRequests(filters);
-        } catch (error) {
-            console.error("Failed to update purchase request status:", error);
+            loadData(filters);
+        } catch (err) {
+            console.error("Failed to update purchase request status:", err);
 
-            // Dismiss loading toast if exists
             if (toastId) {
                 toast.dismiss(toastId);
             }
 
-            // Check if error is validation error (from backend)
-            const errorMessage = error instanceof Error ? error.message : "Unknown error";
+            const errorMessage = err instanceof Error ? err.message : "Unknown error";
 
-            // Show user-friendly warning for validation errors
             if (errorMessage.includes("Tidak dapat membatalkan approval")) {
-                toast.warning(errorMessage, {
-                    duration: 5000,
+                toast.warning(errorMessage, { duration: 5000 });
+            } else if (/token expired|unauthorized|401/i.test(errorMessage)) {
+                toast.error("Sesi login habis (401). Silakan refresh halaman atau login ulang.", {
+                    duration: 6000,
                 });
             } else {
-                // Show error for other types of errors
-                toast.error(`Gagal mengupdate status: ${errorMessage}`);
+                toast.error(`Gagal mengupdate status: ${errorMessage}`, { duration: 6000 });
             }
         }
     };
 
-
-    // Handle loading state
-    if (loading) {
-        return <AdminLoading message="Loading Purchase Requests data..." />;
+    if (userLoading || isInitialLoad) {
+        return <AdminLoading message="Memuat data Verifikasi Purchase Request..." />;
     }
 
-    // Handle error state
     if (error) {
         return (
-            <AdminLayout
-                title="Purchase Request Management"
-                role="admin"
-            >
-                <div className="flex flex-col items-center justify-center h-64 space-y-4">
-                    <div className="text-red-500 text-lg font-semibold">
-                        Error loading purchase requests
+            <AdminLayout title="Verifikasi Purchase Request" role="admin">
+                <div className="p-4 font-sans">
+                    <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div>
+                            <h3 className="text-sm font-semibold text-red-800 dark:text-red-300">
+                                Gagal memuat Purchase Request
+                            </h3>
+                            <p className="text-xs text-red-700 dark:text-red-400 mt-0.5">
+                                {error || "Terjadi kesalahan saat memuat data"}
+                            </p>
+                        </div>
+                        <button
+                            onClick={handleRefresh}
+                            className="px-3 py-1.5 bg-blue-600 text-white text-xs font-medium rounded-lg hover:bg-blue-700 transition-colors self-start sm:self-auto"
+                        >
+                            Coba Lagi
+                        </button>
                     </div>
-                    <div className="text-gray-600 text-sm">
-                        {error || "Terjadi kesalahan saat memuat data"}
-                    </div>
-                    <button
-                        onClick={() => window.location.reload()}
-                        className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
-                    >
-                        Try Again
-                    </button>
                 </div>
             </AdminLayout>
         );
     }
 
-    // Buat pagination info default
     const tablePagination: PaginationInfo = pagination
         ? {
             page: pagination.page ?? filters.page ?? 1,
@@ -297,42 +393,46 @@ function PrVerifyPageContent() {
             totalCount: 0,
             totalPages: 1,
         };
+
     const layoutProps: LayoutProps = {
-        title: "Purchase Request Management",
+        title: "Verifikasi Purchase Request",
         role: "admin",
         children: (
-            <>
-                <Breadcrumb>
-                    <BreadcrumbList>
-                        <BreadcrumbItem>
-                            <BreadcrumbLink asChild>
-                                <Badge variant="outline">
-                                    <Link href="/admin-area">Dashboard</Link>
-                                </Badge>
-                            </BreadcrumbLink>
-                        </BreadcrumbItem>
-                        <BreadcrumbSeparator />
-                        <BreadcrumbItem>
-                            <BreadcrumbLink asChild>
-                                <Badge variant="outline">
-                                    Logistic
-                                </Badge>
-                            </BreadcrumbLink>
-                        </BreadcrumbItem>
-                        <BreadcrumbSeparator />
-                        <BreadcrumbItem>
-                            <Badge variant="outline">
-                                <BreadcrumbPage>Verify Purchase Requests</BreadcrumbPage>
-                            </Badge>
-                        </BreadcrumbItem>
-                    </BreadcrumbList>
-                </Breadcrumb>
+            <div className="h-full flex flex-col min-h-0 font-sans">
+                {/* Compact Breadcrumb (Matches Sales Order) */}
+                <div className="flex-shrink-0 px-2 md:px-3 pt-1">
+                    <Breadcrumb>
+                        <BreadcrumbList className="text-[11px]">
+                            <BreadcrumbItem>
+                                <BreadcrumbLink asChild>
+                                    <Link
+                                        href="/admin-area"
+                                        className="text-slate-500 hover:text-blue-600 transition-colors font-medium"
+                                    >
+                                        Dashboard
+                                    </Link>
+                                </BreadcrumbLink>
+                            </BreadcrumbItem>
+                            <BreadcrumbSeparator className="[&>svg]:size-3" />
+                            <BreadcrumbItem>
+                                <span className="text-slate-500 font-medium">Logistik</span>
+                            </BreadcrumbItem>
+                            <BreadcrumbSeparator className="[&>svg]:size-3" />
+                            <BreadcrumbItem>
+                                <BreadcrumbPage className="font-semibold text-slate-800 dark:text-slate-200">
+                                    PR Verifikasi
+                                </BreadcrumbPage>
+                            </BreadcrumbItem>
+                        </BreadcrumbList>
+                    </Breadcrumb>
+                </div>
 
-                <div className="h-full w-full">
-                    <div className="flex-1 space-y-2 p-2 pt-1 md:p-4">
+                {/* Main Scrollable Content */}
+                <div className="flex-1 min-h-0 overflow-auto">
+                    <div className="space-y-3 p-2 pt-1.5 md:p-3">
                         <PurchaseRequestVerifyTable
                             purchaseRequests={filteredRequests}
-                            isLoading={loading}
+                            isLoading={loading || isFetching}
                             isError={!!error}
                             role="admin"
                             pagination={tablePagination}
@@ -345,7 +445,8 @@ function PrVerifyPageContent() {
                             onProjectFilterChange={handleProjectFilterChange}
                             onDateFilterChange={handleDateFilterChange}
                             onClearFilters={handleClearFilters}
-                            onStatusUpdate={handleStatusUpdate} // ✅ Ditambahkan
+                            onStatusUpdate={handleStatusUpdate}
+                            onRefresh={handleRefresh}
                             currentSearch={filters.search}
                             currentStatus={filters.status}
                             currentProjectId={filters.projectId}
@@ -354,7 +455,7 @@ function PrVerifyPageContent() {
                         />
                     </div>
                 </div>
-            </>
+            </div>
         ),
     };
 
@@ -363,7 +464,7 @@ function PrVerifyPageContent() {
 
 export default function PurchaseRequestPageAdmin() {
     return (
-        <Suspense fallback={<AdminLoading message="Loading..." />}>
+        <Suspense fallback={<AdminLoading message="Memuat..." />}>
             <PrVerifyPageContent />
         </Suspense>
     );

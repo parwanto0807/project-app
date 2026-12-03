@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import { useRouter } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
+import { setAccessToken as setHttpAccessToken } from "@/lib/autoRefresh";
 
 interface AuthContextType {
     accessToken: string | null;
@@ -119,6 +120,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
         if (isMountedRef.current) {
             setAccessToken(null);
+            setHttpAccessToken(null);
             setAuthState({ isAuthenticated: false, role: null });
             setLoading(false);
         }
@@ -227,6 +229,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
                 // Untuk error 401 lainnya
                 if (isMountedRef.current) {
                     setAccessToken(null);
+                    setHttpAccessToken(null);
                     setAuthState({ isAuthenticated: false, role: null });
                     setLoading(false);
                 }
@@ -246,6 +249,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
             if (isMountedRef.current) {
                 setAccessToken(data.accessToken);
+                setHttpAccessToken(data.accessToken);
 
                 const decoded = jwtDecode<{ exp: number; role: string }>(data.accessToken);
                 setAuth({
@@ -282,6 +286,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             cleanup();
             if (isMountedRef.current) {
                 setAccessToken(null);
+                setHttpAccessToken(null);
                 setAuthState({ isAuthenticated: false, role: null });
                 setLoading(false);
             }
@@ -329,6 +334,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             const decoded = validateAndDecodeToken(tokenReadable);
             if (decoded) {
                 setAccessToken(tokenReadable);
+                setHttpAccessToken(tokenReadable);
                 setAuth({
                     isAuthenticated: true,
                     role: decoded.role
